@@ -1,0 +1,64 @@
+{
+  "expo": {
+    "name": "Adventurer's Codex",
+    "slug": "adventurers-codex",
+    "description": "Campaign manager for tabletop RPGs: Lazy DM session prep, a linked wiki, combat tracker and dice.",
+    "scheme": "adventurerscodex",
+    "version": "1.0.0",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#18202C",
+    "primaryColor": "#5DB3A0",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.adventurerscodex.app"
+    },
+    "android": {
+      "package": "com.adventurerscodex.app",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#18202C",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ]
+    },
+    "web": {
+      "name": "Adventurer's Codex",
+      "shortName": "Codex",
+      "favicon": "./assets/favicon.png",
+      "themeColor": "#18202C",
+      "backgroundColor": "#18202C",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 180,
+          "backgroundColor": "#18202C"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Choose portraits for characters, NPCs and locations.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}
