@@ -1,14 +1,18 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { useShallow } from 'zustand/react/shallow';
 import { BackupSection } from '@/components/BackupSection';
-import { Button, Chip, Field, Icon, SectionHeader, Screen, T } from '@/components/ui';
-import { color, radius } from '@/components/theme';
+import { OrbMark } from '@/components/Orb';
+import { Portrait } from '@/components/Portrait';
+import { Button, Chip, Field, Icon, Row, SectionHeader, Screen, T } from '@/components/ui';
+import { color, radius, roleTint } from '@/components/theme';
 import { confirm } from '@/lib/confirm';
+import { useRoster } from '@/lib/hooks';
 import { sampleCampaign } from '@/lib/seed';
 import { useStore } from '@/lib/store';
 import { SYSTEMS, systemInfo } from '@/lib/templates';
-import type { GameSystem } from '@/lib/types';
+import type { Campaign, GameSystem, RealmRole } from '@/lib/types';
 
 /** House-rule tokens per player, like Sweep Tokens or Inspiration. */
 function TokenSettings({ campaignId }: { campaignId: string }) {
@@ -59,57 +63,125 @@ function TokenSettings({ campaignId }: { campaignId: string }) {
   );
 }
 
-export default function CampaignsScreen() {
+function RealmRow({ realm, active, onPress }: { realm: Campaign; active: boolean; onPress: () => void }) {
+  const role = realm.role ?? 'dm';
+  const tint = roleTint(role);
+  const origin = role === 'player' && realm.runBy
+    ? `Run by ${realm.runBy}. ${systemInfo(realm.system).label}`
+    : systemInfo(realm.system).label;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      accessibilityHint={active ? 'You are here' : `Travel to ${realm.name}`}
+      onPress={onPress}
+      style={({ pressed }) => [styles.realm, active && { borderColor: tint, backgroundColor: color.vellum }, pressed && { opacity: 0.8 }]}
+    >
+      <OrbMark role={role} size={44} />
+      <View style={{ flex: 1, gap: 2 }}>
+        <T v="heading">{realm.name}</T>
+        <T v="caption" numberOfLines={1}>
+          {origin}
+        </T>
+      </View>
+      {active ? (
+        <T v="caption" tint={tint}>
+          Here now
+        </T>
+      ) : (
+        <Icon name="chevron-right" tint={color.dim} />
+      )}
+    </Pressable>
+  );
+}
+
+/** Realms you run, realms you visit, the characters who travel between them, and the way in. */
+export default function RealmsScreen() {
   const router = useRouter();
   const campaigns = useStore((s) => s.campaigns);
   const activeId = useStore((s) => s.activeCampaignId);
-  const setActive = useStore((s) => s.setActiveCampaign);
+  const travelTo = useStore((s) => s.travelTo);
   const createCampaign = useStore((s) => s.createCampaign);
   const updateCampaign = useStore((s) => s.updateCampaign);
   const deleteCampaign = useStore((s) => s.deleteCampaign);
   const importData = useStore((s) => s.importData);
+  const roster = useRoster();
+  const links = useStore(useShallow((s) => s.entities.filter((e) => e.characterId)));
   const [name, setName] = useState('');
   const [tagline, setTagline] = useState('');
   const [system, setSystem] = useState<GameSystem>('dnd5e');
+  const [newRole, setNewRole] = useState<RealmRole>('dm');
+  const [runBy, setRunBy] = useState('');
   const active = campaigns.find((c) => c.id === activeId);
+  const run = campaigns.filter((c) => (c.role ?? 'dm') === 'dm');
+  const visit = campaigns.filter((c) => c.role === 'player');
+  const realmName = (id: string) => campaigns.find((c) => c.id === id)?.name;
+
+  const go = (id: string) => {
+    if (id !== activeId) travelTo(id);
+    router.back();
+  };
 
   return (
     <Screen>
-      {campaigns.length ? (
-        <>
-          <SectionHeader title="Your campaigns" style={{ marginTop: 4 }} />
-          {campaigns.map((c) => {
-            const on = c.id === activeId;
-            return (
-              <Pressable
-                key={c.id}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: on }}
-                onPress={() => {
-                  setActive(c.id);
-                  router.back();
-                }}
-                style={({ pressed }) => [styles.campaign, on && styles.campaignOn, pressed && { opacity: 0.8 }]}
-              >
-                <View style={{ flex: 1, gap: 2 }}>
-                  <T v="heading">{c.name}</T>
-                  <T v="caption">{systemInfo(c.system).label}</T>
-                </View>
-                {on ? <Icon name="check" tint={color.verdigris} /> : null}
-              </Pressable>
-            );
-          })}
-        </>
+      <T muted>Realms you run, realms you visit, and the characters who travel between them.</T>
+
+      <SectionHeader title="Realms you run" />
+      {run.length === 0 ? <T muted italic>None yet. Start one at the bottom of this page.</T> : null}
+      {run.map((c) => (
+        <RealmRow key={c.id} realm={c} active={c.id === activeId} onPress={() => go(c.id)} />
+      ))}
+
+      <SectionHeader title="Realms you visit" />
+      {visit.length === 0 ? (
+        <T muted italic>Playing in someone else’s game? Start a realm you visit at the bottom of this page and keep your journal there.</T>
       ) : null}
+      {visit.map((c) => (
+        <RealmRow key={c.id} realm={c} active={c.id === activeId} onPress={() => go(c.id)} />
+      ))}
+
+      <SectionHeader
+        title="Your characters"
+        action={
+          <Button
+            label="New"
+            icon="plus"
+            compact
+            onPress={() => router.push({ pathname: '/edit/[id]', params: { id: 'new', type: 'pc', roster: '1' } })}
+          />
+        }
+      />
+      <T v="small" muted style={{ marginBottom: 6 }}>
+        Characters of your own, outside any one realm. Take one into a realm you visit for a one-shot, or bring them
+        into your own realms as NPCs. Whatever happens to them carries back here.
+      </T>
+      {roster.length === 0 ? <T muted italic>No characters yet.</T> : null}
+      {roster.map((c, i) => {
+        const places = links.filter((l) => l.characterId === c.id).map((l) => realmName(l.campaignId)).filter(Boolean);
+        return (
+          <Row
+            key={c.id}
+            title={c.title || 'Unnamed'}
+            subtitle={places.length ? `In ${places.join(', ')}` : c.summary || 'Not in any realm yet'}
+            left={<Portrait entity={c} size={42} />}
+            onPress={() => router.push(`/entity/${c.id}`)}
+            last={i === roster.length - 1}
+          />
+        );
+      })}
 
       {active ? (
         <>
-          <SectionHeader title="This campaign" />
-          <Field
-            label="Name"
-            value={active.name}
-            onChangeText={(v) => updateCampaign(active.id, { name: v })}
-          />
+          <SectionHeader title="This realm" />
+          <Field label="Name" value={active.name} onChangeText={(v) => updateCampaign(active.id, { name: v })} />
+          {active.role === 'player' ? (
+            <Field
+              label="Run by"
+              value={active.runBy ?? ''}
+              onChangeText={(v) => updateCampaign(active.id, { runBy: v })}
+              placeholder="Who’s the DM?"
+            />
+          ) : null}
           <Field
             label="Tagline"
             value={active.tagline}
@@ -120,12 +192,12 @@ export default function CampaignsScreen() {
             Game system
           </T>
           <View style={styles.systems}>
-            {SYSTEMS.map((s) => (
+            {SYSTEMS.map((sys) => (
               <Chip
-                key={s.id}
-                label={s.label}
-                active={active.system === s.id}
-                onPress={() => updateCampaign(active.id, { system: s.id })}
+                key={sys.id}
+                label={sys.label}
+                active={active.system === sys.id}
+                onPress={() => updateCampaign(active.id, { system: sys.id })}
               />
             ))}
           </View>
@@ -139,7 +211,9 @@ export default function CampaignsScreen() {
             onPress={() =>
               confirm(
                 `Delete ${active.name}?`,
-                'Every article, session and secret in it is removed from this device.',
+                active.role === 'player'
+                  ? 'Your journal and notes for it are removed from this device. Your characters stay in your roster.'
+                  : 'Every article, session and secret in it is removed from this device. Your roster characters stay.',
                 'Delete',
                 () => deleteCampaign(active.id),
               )
@@ -148,36 +222,48 @@ export default function CampaignsScreen() {
         </>
       ) : null}
 
-      {campaigns.length ? <BackupSection /> : null}
+      <BackupSection />
 
-      <SectionHeader title="Start a new campaign" />
-      <Field label="Name" value={name} onChangeText={setName} placeholder="e.g. The Sunken Crown" />
+      <SectionHeader title="Start a new realm" />
+      <View style={[styles.systems, { marginBottom: 12 }]} accessibilityRole="radiogroup">
+        <Chip label="I run it" icon="lamp" active={newRole === 'dm'} onPress={() => setNewRole('dm')} />
+        <Chip label="I play in it" icon="orbit" active={newRole === 'player'} onPress={() => setNewRole('player')} />
+      </View>
+      <T v="small" muted style={{ marginBottom: 10 }}>
+        {newRole === 'dm'
+          ? 'Your world: prep, secrets, NPCs and the table screen.'
+          : 'Someone else’s game. You keep a private journal of it and bring your own characters along.'}
+      </T>
+      <Field label="Name" value={name} onChangeText={setName} placeholder={newRole === 'dm' ? 'e.g. The Sunken Crown' : 'e.g. Sam’s Thursday one-shot'} />
+      {newRole === 'player' ? <Field label="Run by" value={runBy} onChangeText={setRunBy} placeholder="Who’s the DM?" /> : null}
       <Field label="Tagline" value={tagline} onChangeText={setTagline} placeholder="Optional" />
       <T v="caption" style={{ marginBottom: 6 }}>
         Game system
       </T>
       <View style={styles.systems}>
-        {SYSTEMS.map((s) => (
-          <Chip key={s.id} label={s.label} active={system === s.id} onPress={() => setSystem(s.id)} />
+        {SYSTEMS.map((sys) => (
+          <Chip key={sys.id} label={sys.label} active={system === sys.id} onPress={() => setSystem(sys.id)} />
         ))}
       </View>
       <Button
-        label="Create campaign"
+        label={newRole === 'dm' ? 'Create realm' : 'Start visiting'}
         icon="plus"
         variant="primary"
         disabled={!name.trim()}
         style={{ alignSelf: 'flex-start', marginTop: 14 }}
         onPress={() => {
-          createCampaign(name.trim(), system, tagline.trim());
+          const id = createCampaign(name.trim(), system, tagline.trim(), newRole, runBy.trim());
           setName('');
           setTagline('');
+          setRunBy('');
+          travelTo(id);
           router.back();
         }}
       />
 
       {!campaigns.some((c) => c.name === 'The Lantern Road') ? (
         <Button
-          label="Add the sample campaign"
+          label="Add the sample realm"
           compact
           style={{ alignSelf: 'flex-start', marginTop: 24 }}
           onPress={() => importData(sampleCampaign())}
@@ -188,15 +274,15 @@ export default function CampaignsScreen() {
 }
 
 const styles = StyleSheet.create({
-  campaign: {
+  realm: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 14,
+    gap: 12,
+    padding: 12,
     borderRadius: radius.m,
     borderWidth: 1,
     borderColor: color.rule,
     marginBottom: 8,
   },
-  campaignOn: { borderColor: color.verdigris, backgroundColor: color.vellum },
   systems: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 });

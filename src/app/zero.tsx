@@ -4,7 +4,7 @@ import { EditableText } from '@/components/EditableText';
 import { NeedsCampaign } from '@/components/NeedsCampaign';
 import { Row, SectionHeader, Screen, T } from '@/components/ui';
 import { color } from '@/components/theme';
-import { useCampaign, useIsDm, useVisibleEntities } from '@/lib/hooks';
+import { useCampaign, useIsDm, useRealmRole, useVisibleEntities } from '@/lib/hooks';
 import { useStore } from '@/lib/store';
 import type { SessionZero } from '@/lib/types';
 
@@ -24,6 +24,8 @@ function Zero() {
   const router = useRouter();
   const campaign = useCampaign()!;
   const isDm = useIsDm();
+  // In a realm you visit this is your own copy of what the DM shared, and every section is yours.
+  const visiting = useRealmRole() === 'player';
   const villains = useVisibleEntities('villain');
   const updateCampaign = useStore((s) => s.updateCampaign);
   const zero = { ...EMPTY, ...campaign.zero };
@@ -34,9 +36,11 @@ function Zero() {
   return (
     <Screen>
       <T muted>
-        {isDm
-          ? 'Your Lazy DM Session Zero notes. Everything except DM notes and secret blocks is visible in player view.'
-          : 'What you need to know about this campaign.'}
+        {visiting
+          ? 'What the DM shared about this campaign, kept in your own words.'
+          : isDm
+            ? 'Your Lazy DM Session Zero notes. Everything except DM notes and secret blocks is visible in player view.'
+            : 'What you need to know about this campaign.'}
       </T>
       {sections.length === 0 ? (
         <T muted italic style={{ marginTop: 16 }}>
@@ -46,19 +50,19 @@ function Zero() {
       {sections.map((s) => (
         <View key={s.key}>
           <SectionHeader
-            title={s.title}
-            action={isDm && !s.players ? <T v="caption" tint={color.waxText}>DM only</T> : undefined}
+            title={visiting && s.key === 'dmNotes' ? 'Your notes' : s.title}
+            action={isDm && !visiting && !s.players ? <T v="caption" tint={color.waxText}>DM only</T> : undefined}
           />
           {isDm ? (
             <T v="caption" style={{ marginBottom: 4 }}>
-              {s.hint}
+              {visiting && s.key === 'dmNotes' ? 'Anything about the campaign you want to remember.' : s.hint}
             </T>
           ) : null}
           <EditableText value={zero[s.key]} editable={isDm} placeholder={`Write the ${s.title.toLowerCase()}`} onSave={(v) => save(s.key, v)} />
         </View>
       ))}
 
-      {isDm ? (
+      {isDm && !visiting ? (
         <>
           <SectionHeader title="Villains" action={<T v="caption" tint={color.waxText}>DM only</T>} />
           <T v="caption" style={{ marginBottom: 4 }}>

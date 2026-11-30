@@ -1,4 +1,5 @@
-import type { Campaign, CaseIdea, Entity, RandomTable, Secret, Session } from './types';
+import { ROSTER_ID } from './types.ts';
+import type { Campaign, CaseIdea, Entity, RandomTable, Secret, Session } from './types.ts';
 
 /**
  * Backup files move campaigns between devices, e.g. from the web app to the
@@ -7,7 +8,7 @@ import type { Campaign, CaseIdea, Entity, RandomTable, Secret, Session } from '.
  */
 
 export const BACKUP_FORMAT = 'adventurers-codex-backup';
-export const BACKUP_VERSION = 2;
+export const BACKUP_VERSION = 3;
 
 export interface Backup {
   format: typeof BACKUP_FORMAT;
@@ -20,6 +21,8 @@ export interface Backup {
   /** Added in version 2. */
   ideas: CaseIdea[];
   tables: RandomTable[];
+  /** Added in version 3: your own characters, kept outside every realm. */
+  characters: Entity[];
 }
 
 export interface CampaignData {
@@ -46,6 +49,7 @@ export function makeBackup(data: CampaignData, now: Date = new Date()): Backup {
     secrets: mine(data.secrets),
     ideas: mine(data.ideas ?? []),
     tables: mine(data.tables ?? []),
+    characters: data.entities.filter((e) => e.campaignId === ROSTER_ID),
   };
 }
 
@@ -74,7 +78,10 @@ export function parseBackup(text: string): Backup {
     if (!Array.isArray(data[key])) throw new BackupError('This backup is damaged and can’t be restored.');
   }
   const campaigns = data.campaigns as unknown[];
-  if (campaigns.length === 0) throw new BackupError('This backup has no campaigns in it.');
+  const characters = (Array.isArray(data.characters) ? data.characters : [])
+    .filter((c) => isObject(c) && typeof c.id === 'string')
+    .map((c) => ({ ...(c as Entity), campaignId: ROSTER_ID }));
+  if (campaigns.length === 0 && characters.length === 0) throw new BackupError('This backup has no realms or characters in it.');
   if (!campaigns.every((c) => isObject(c) && typeof c.id === 'string' && typeof c.name === 'string')) {
     throw new BackupError('This backup is damaged and can’t be restored.');
   }
@@ -90,6 +97,7 @@ export function parseBackup(text: string): Backup {
     secrets: (data.secrets as unknown[]).filter(belongs) as Secret[],
     ideas: (Array.isArray(data.ideas) ? data.ideas : []).filter(belongs) as CaseIdea[],
     tables: (Array.isArray(data.tables) ? data.tables : []).filter(belongs) as RandomTable[],
+    characters,
   };
 }
 
@@ -104,9 +112,15 @@ export function mergeBackup(
   const incoming = new Set(backup.campaigns.map((c) => c.id));
   const existing = new Set(current.campaigns.map((c) => c.id));
   const keep = <T extends { campaignId: string }>(list: T[]) => list.filter((x) => !incoming.has(x.campaignId));
+  const characters = backup.characters ?? [];
+  const characterIds = new Set(characters.map((c) => c.id));
   return {
     campaigns: [...current.campaigns.filter((c) => !incoming.has(c.id)), ...backup.campaigns],
-    entities: [...keep(current.entities), ...backup.entities],
+    entities: [
+      ...keep(current.entities).filter((e) => !(e.campaignId === ROSTER_ID && characterIds.has(e.id))),
+      ...backup.entities,
+      ...characters,
+    ],
     sessions: [...keep(current.sessions), ...backup.sessions],
     secrets: [...keep(current.secrets), ...backup.secrets],
     ideas: [...keep(current.ideas ?? []), ...(backup.ideas ?? [])],

@@ -28,6 +28,9 @@ export interface TokenRule {
   max: number;
 }
 
+/** A realm you run as DM, or one you visit: your own journal of someone else's game. */
+export type RealmRole = 'dm' | 'player';
+
 export interface Campaign {
   id: string;
   name: string;
@@ -36,7 +39,14 @@ export interface Campaign {
   createdAt: number;
   zero?: SessionZero;
   tokens?: TokenRule | null;
+  /** Missing means 'dm' (every realm made before realms existed). */
+  role?: RealmRole;
+  /** Realms you visit: who runs the game. */
+  runBy?: string;
 }
+
+/** Roster characters are entities kept outside every realm under this campaign id. */
+export const ROSTER_ID = '__roster__';
 
 export interface KeyValue {
   key: string;
@@ -79,6 +89,8 @@ export interface Entity {
   steps?: CheckItem[];
   /** PCs: house-rule tokens held right now. */
   tokens?: number;
+  /** A realm entry that shows one of your roster characters. Its own body holds notes for this realm only. */
+  characterId?: string;
   createdAt: number;
   updatedAt: number;
 }

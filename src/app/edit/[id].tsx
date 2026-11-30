@@ -1,5 +1,5 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { CheckList } from '@/components/CheckList';
 import { EntityPicker } from '@/components/EntityPicker';
@@ -8,11 +8,11 @@ import { Button, Chip, Field, IconButton, Input, SectionHeader, Screen, T } from
 import { color, radius } from '@/components/theme';
 import { confirm } from '@/lib/confirm';
 import { FORGE, forgeFor, formatCR, parseCR } from '@/lib/forge';
-import { useCampaign, useEntity, useIsDm, useSystem } from '@/lib/hooks';
+import { useCampaign, useEntity, useDmTools, useIsDm, useSystem } from '@/lib/hooks';
 import { pickPortrait } from '@/lib/images';
 import { useStore } from '@/lib/store';
 import { defaultAbilities, ENTITY_TYPES, typeInfo } from '@/lib/templates';
-import type { CheckItem, CombatStats, EntityType, KeyValue, Visibility } from '@/lib/types';
+import { ROSTER_ID, type CheckItem, type CombatStats, type EntityType, type KeyValue, type Visibility } from '@/lib/types';
 
 interface Draft {
   type: EntityType;
@@ -157,13 +157,23 @@ function NumberField({ label, value, onChange }: { label: string; value: number;
 }
 
 export default function EditEntityScreen() {
-  const params = useLocalSearchParams<{ id: string; type?: string; title?: string }>();
+  // roster=1 makes a character of your own; join=<realm id> also brings them straight into that realm.
+  const params = useLocalSearchParams<{ id: string; type?: string; title?: string; roster?: string; join?: string }>();
   const router = useRouter();
   const isNew = params.id === 'new';
   const existing = useEntity(isNew ? undefined : params.id);
+  // A realm entry that shows a roster character is edited as the character itself.
+  useEffect(() => {
+    if (existing?.characterId) router.replace(`/edit/${existing.characterId}`);
+  }, [existing?.characterId, router]);
+  const isRoster = isNew ? params.roster === '1' : existing?.campaignId === ROSTER_ID;
+  const createCharacter = useStore((s) => s.createCharacter);
+  const bringCharacter = useStore((s) => s.bringCharacter);
   const campaign = useCampaign();
   const system = useSystem();
   const isDm = useIsDm();
+  // Visibility and secret blocks only matter in realms you run.
+  const dmTools = useDmTools();
   const createEntity = useStore((s) => s.createEntity);
   const updateEntity = useStore((s) => s.updateEntity);
   const deleteEntity = useStore((s) => s.deleteEntity);
@@ -184,7 +194,7 @@ export default function EditEntityScreen() {
         steps: existing.steps ?? [],
       };
     }
-    const type = (ENTITY_TYPES.some((t) => t.type === params.type) ? params.type : 'npc') as EntityType;
+    const type = (isRoster ? 'pc' : ENTITY_TYPES.some((t) => t.type === params.type) ? params.type : 'npc') as EntityType;
     const info = typeInfo(type);
     return {
       type,
@@ -192,10 +202,10 @@ export default function EditEntityScreen() {
       summary: '',
       body: '',
       fields: info.fields.map((key) => ({ key, value: '' })),
-      abilities: info.hasStats ? defaultAbilities(campaign?.system ?? 'other') : [],
+      abilities: info.hasStats ? defaultAbilities(isRoster ? 'dnd5e' : campaign?.system ?? 'other') : [],
       stats: info.hasStats ? { hp: 10, maxHp: 10, ac: 10, initBonus: 0 } : undefined,
       tags: '',
-      visibility: isDm ? info.defaultVisibility : 'players',
+      visibility: dmTools ? info.defaultVisibility : 'players',
       steps: [],
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -215,7 +225,7 @@ export default function EditEntityScreen() {
       stats: info.hasStats ? draft.stats ?? { hp: 10, maxHp: 10, ac: 10, initBonus: 0 } : undefined,
       abilities:
         info.hasStats && draft.abilities.length === 0 ? defaultAbilities(campaign?.system ?? 'other') : draft.abilities,
-      visibility: isDm ? info.defaultVisibility : 'players',
+      visibility: dmTools ? info.defaultVisibility : 'players',
     });
   };
 
@@ -243,7 +253,11 @@ export default function EditEntityScreen() {
       portrait: draft.portrait,
       steps: draft.type === 'villain' ? draft.steps : undefined,
     };
-    if (isNew) {
+    if (isNew && isRoster) {
+      const id = createCharacter({ ...patch, visibility: 'players' });
+      const entry = params.join ? bringCharacter(id, params.join) : '';
+      router.replace(`/entity/${entry || id}`);
+    } else if (isNew) {
       const id = createEntity(draft.type, patch);
       router.replace(`/entity/${id}`);
     } else if (existing) {
@@ -266,13 +280,13 @@ export default function EditEntityScreen() {
     <Screen>
       <Stack.Screen
         options={{
-          title: isNew ? `New ${info.label.toLowerCase()}` : 'Edit',
+          title: isNew ? (isRoster ? 'New character' : `New ${info.label.toLowerCase()}`) : 'Edit',
           headerLeft: () => <Button label="Cancel" compact onPress={() => router.back()} />,
           headerRight: () => <Button label="Save" variant="primary" compact onPress={save} />,
         }}
       />
 
-      {isNew ? (
+      {isNew && !isRoster ? (
         <View style={styles.types}>
           {ENTITY_TYPES.map((t) => (
             <Chip
@@ -317,7 +331,7 @@ export default function EditEntityScreen() {
         placeholder="What the players remember about it"
       />
 
-      {isDm ? (
+      {dmTools ? (
         <View style={styles.visRow}>
           <Chip
             icon="seal"
@@ -391,7 +405,7 @@ export default function EditEntityScreen() {
       <SectionHeader title="Notes" />
       <View style={styles.toolbar}>
         <Button label="Link" icon="link-variant" compact variant="outline" onPress={() => setLinkPicker(true)} />
-        {isDm ? (
+        {dmTools ? (
           <Button
             label="Secret"
             icon="seal"
@@ -427,17 +441,24 @@ export default function EditEntityScreen() {
         />
       </View>
 
-      {!isNew && existing && isDm ? (
+      {!isNew && existing && (isDm || isRoster) ? (
         <Button
-          label="Delete article"
+          label={isRoster ? 'Delete character' : 'Delete article'}
           icon="delete-outline"
           variant="danger"
           style={{ marginTop: 24, alignSelf: 'flex-start' }}
           onPress={() =>
-            confirm(`Delete ${existing.title}?`, 'Links to it will show as missing.', 'Delete', () => {
-              deleteEntity(existing.id);
-              router.dismissTo('/wiki');
-            })
+            confirm(
+              `Delete ${existing.title}?`,
+              isRoster
+                ? 'They leave your roster. Wherever they appear in a realm, a plain copy stays behind.'
+                : 'Links to it will show as missing.',
+              'Delete',
+              () => {
+                deleteEntity(existing.id);
+                router.dismissTo(isRoster ? '/campaigns' : '/wiki');
+              },
+            )
           }
         />
       ) : null}

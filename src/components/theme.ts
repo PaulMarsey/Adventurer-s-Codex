@@ -1,23 +1,32 @@
 /**
- * Colour carries meaning here: wax is anything sealed from players,
- * verdigris is anything shared or actionable.
+ * Colours from the curio shop at night: midnight shelves, lamplight, starlight
+ * and the swirl of a portal. Colour carries meaning: ember (wax) is anything
+ * sealed from players, starlight (verdigris) is anything shared or actionable,
+ * lamplight marks realms you run and portal violet marks realms you visit.
  */
 export const color = {
-  ink: '#18202C',
-  vellum: '#222B39',
-  vellumHi: '#2C3647',
-  rule: '#36425A',
-  bone: '#E9E2D0',
-  ash: '#9AA3B3',
-  dim: '#6F7989',
-  verdigris: '#5DB3A0',
-  verdigrisDeep: '#1F3F3A',
-  wax: '#C4554A',
-  waxText: '#E58A7D',
-  waxDeep: '#3A2529',
-  hp: '#7FB069',
-  hpLow: '#D9A441',
+  ink: '#0B1720',
+  vellum: '#13232E',
+  vellumHi: '#1A2E3B',
+  rule: '#28404F',
+  bone: '#F0E6CF',
+  ash: '#A0B1BB',
+  dim: '#7A8F9B',
+  verdigris: '#63C9CF',
+  verdigrisDeep: '#123A40',
+  wax: '#D9673F',
+  waxText: '#F2926B',
+  waxDeep: '#3B231D',
+  hp: '#86C27A',
+  hpLow: '#E3B04B',
+  lamp: '#F5C56B',
+  lampDeep: '#3A2D17',
+  arcane: '#A98BFF',
+  arcaneDeep: '#241D45',
 } as const;
+
+/** Lamplight for your realms, portal violet for realms you visit. */
+export const roleTint = (role: 'dm' | 'player' | undefined) => (role === 'player' ? color.arcane : color.lamp);
 
 export const font = {
   display: 'Alegreya_600SemiBold',

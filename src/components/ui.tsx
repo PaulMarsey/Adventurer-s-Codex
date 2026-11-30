@@ -13,6 +13,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
+import { Starfield } from './Ambient';
 import { color, font, gutter, radius, size } from './theme';
 
 export type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
@@ -65,16 +66,26 @@ export function Screen({
   scroll?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
-  if (!scroll) return <View style={[styles.screen, styles.screenPad, style]}>{children}</View>;
+  if (!scroll) {
+    return (
+      <View style={styles.screen}>
+        <Starfield />
+        <View style={[styles.fill, styles.screenPad, style]}>{children}</View>
+      </View>
+    );
+  }
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={[styles.screenPad, styles.scrollEnd, style]}
-      contentInsetAdjustmentBehavior="automatic"
-      keyboardShouldPersistTaps="handled"
-    >
-      <View style={styles.readable}>{children}</View>
-    </ScrollView>
+    <View style={styles.screen}>
+      <Starfield />
+      <ScrollView
+        style={styles.fill}
+        contentContainerStyle={[styles.screenPad, styles.scrollEnd, style]}
+        contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={styles.readable}>{children}</View>
+      </ScrollView>
+    </View>
   );
 }
 
@@ -321,6 +332,7 @@ export function Divider() {
 
 export const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.ink },
+  fill: { flex: 1, backgroundColor: 'transparent' },
   screenPad: { padding: gutter },
   scrollEnd: { paddingBottom: 64 },
   readable: { width: '100%', maxWidth: 720, alignSelf: 'center', gap: 4 },

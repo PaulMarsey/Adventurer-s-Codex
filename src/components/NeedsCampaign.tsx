@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { useCampaign } from '@/lib/hooks';
 import { Button, Empty, Screen } from './ui';
 
-/** Shows a prompt instead of the screen when no campaign is selected. */
+/** Shows a prompt instead of the screen when no realm is selected. */
 export function NeedsCampaign({ children }: { children: ReactNode }) {
   const campaign = useCampaign();
   const router = useRouter();
@@ -11,8 +11,8 @@ export function NeedsCampaign({ children }: { children: ReactNode }) {
   return (
     <Screen>
       <Empty
-        text="Start a campaign to use this."
-        action={<Button label="Start a campaign" variant="primary" icon="plus" onPress={() => router.push('/campaigns')} />}
+        text="Start a realm you run, or one you visit as a player in someone else’s game."
+        action={<Button label="Go to your realms" variant="primary" icon="orbit" onPress={() => router.push('/campaigns')} />}
       />
     </Screen>
   );

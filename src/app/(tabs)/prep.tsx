@@ -5,7 +5,7 @@ import { NeedsCampaign } from '@/components/NeedsCampaign';
 import { RichText } from '@/components/RichText';
 import { Button, Empty, IconButton, Row, SectionHeader, Screen, T } from '@/components/ui';
 import { color } from '@/components/theme';
-import { useIdeas, useIsDm, useSecrets, useSessions, useVisibleEntities } from '@/lib/hooks';
+import { useCampaign, useDmTools, useIdeas, useRealmRole, useSecrets, useSessions, useVisibleEntities } from '@/lib/hooks';
 import { field } from '@/lib/templates';
 import { useStore } from '@/lib/store';
 
@@ -189,9 +189,91 @@ function Journal() {
   );
 }
 
+/**
+ * A realm you visit is your own journal of someone else's game: every session you
+ * played, and the people, places and loot you wrote down.
+ */
+function VisitJournal() {
+  const router = useRouter();
+  const navigation = useNavigation();
+  const campaign = useCampaign()!;
+  const sessions = useSessions();
+  const createSession = useStore((s) => s.createSession);
+  const updateSession = useStore((s) => s.updateSession);
+  const people = useVisibleEntities('npc').length + useVisibleEntities('villain').length + useVisibleEntities('faction').length;
+  const places = useVisibleEntities('location').length;
+  const items = useVisibleEntities('item').length;
+  const newest = [...sessions].reverse();
+  // Journal entries are mostly written after the game, so they start as played.
+  const newEntry = () => {
+    const id = createSession();
+    updateSession(id, { status: 'played' });
+    router.push(`/session/${id}`);
+  };
+
+  useLayoutEffect(() => {
+    navigation.setOptions({ title: 'Journal', headerRight: () => null });
+  }, [navigation]);
+
+  return (
+    <Screen>
+      <T muted>
+        Your own record of {campaign.name}
+        {campaign.runBy ? `, run by ${campaign.runBy}` : ''}. Only you see it.
+      </T>
+
+      <SectionHeader title="Sessions" action={<Button label="New entry" icon="plus" compact onPress={newEntry} />} />
+      {newest.length === 0 ? (
+        <Empty
+          text="No sessions written up yet. After each game, note what happened, who you met and what you found."
+          action={<Button label="Write the first entry" icon="feather" variant="primary" onPress={newEntry} />}
+        />
+      ) : (
+        newest.map((s, i) => (
+          <Row
+            key={s.id}
+            title={`${s.number}. ${s.title || 'Untitled session'}`}
+            subtitle={
+              s.status === 'planned'
+                ? `Coming up${s.date ? `, ${formatDate(s.date)}` : ''}`
+                : s.recap
+                  ? s.recap.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, a, b) => b ?? a)
+                  : formatDate(s.date) || 'No notes yet'
+            }
+            onPress={() => router.push(`/session/${s.id}`)}
+            last={i === newest.length - 1}
+          />
+        ))
+      )}
+
+      <SectionHeader title="Your notes" />
+      <Row
+        icon="account-group-outline"
+        title="People and places"
+        subtitle={`${people} ${people === 1 ? 'person' : 'people'}, ${places} ${places === 1 ? 'place' : 'places'}`}
+        onPress={() => router.navigate('/wiki')}
+      />
+      <Row
+        icon="treasure-chest"
+        title="Items and loot"
+        subtitle={items ? `${items} written down` : 'Curios, magic items and things you carry'}
+        onPress={() => router.push('/catalogue')}
+      />
+      <Row
+        icon="lighthouse"
+        title="Campaign guide"
+        subtitle="What the DM shared: pitch, house rules, safety tools"
+        onPress={() => router.push('/zero')}
+        last
+      />
+    </Screen>
+  );
+}
+
 export default function PrepScreen() {
-  const isDm = useIsDm();
-  return <NeedsCampaign>{isDm ? <DmPrep /> : <Journal />}</NeedsCampaign>;
+  const dmTools = useDmTools();
+  const visiting = useRealmRole() === 'player';
+  return <NeedsCampaign>{visiting ? <VisitJournal /> : dmTools ? <DmPrep /> : <Journal />}</NeedsCampaign>;
 }
 
 const styles = StyleSheet.create({

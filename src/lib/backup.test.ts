@@ -66,7 +66,7 @@ test('explains what is wrong with a bad file', () => {
     () => parseBackup(JSON.stringify({ ...makeBackup(here), version: 99 })),
     /newer version/,
   );
-  assert.throws(() => parseBackup(JSON.stringify({ ...makeBackup(here), campaigns: [] })), /no campaigns/);
+  assert.throws(() => parseBackup(JSON.stringify({ ...makeBackup(here), campaigns: [] })), /no realms or characters/);
   assert.throws(() => parseBackup(JSON.stringify({ ...makeBackup(here), secrets: 'x' })), /damaged/);
 });
 
@@ -98,4 +98,17 @@ test('casebook ideas and tables travel with their campaign', () => {
   const merged = mergeBackup({ ...here, ideas: [], tables: [table] }, parseBackup(JSON.stringify(backup)));
   assert.deepEqual(merged.ideas.map((i) => i.id), ['i1']);
   assert.deepEqual(merged.tables.map((t) => t.id), ['t1']);
+});
+
+test('backups carry your roster of characters and restore it without duplicates', () => {
+  const roster = {
+    id: 'wyrd', campaignId: '__roster__', type: 'pc' as const, title: 'Wyrd', summary: '', body: '', fields: [], abilities: [],
+    tags: [], visibility: 'players' as const, createdAt: 1, updatedAt: 1,
+  };
+  const data = { campaigns: [], entities: [roster], sessions: [], secrets: [] };
+  const backup = parseBackup(JSON.stringify(makeBackup(data)));
+  assert.equal(backup.version, 3);
+  assert.deepEqual(backup.characters.map((c) => c.title), ['Wyrd']);
+  const merged = mergeBackup({ ...data, entities: [{ ...roster, title: 'Old Wyrd' }] }, backup);
+  assert.deepEqual(merged.entities.map((e) => e.title), ['Wyrd']);
 });

@@ -8,7 +8,7 @@ export function sampleCampaign() {
     id: newId(),
     name: 'The Lantern Road',
     system: 'dnd5e',
-    tagline: 'Sample campaign. Delete it from Campaigns when you’re ready to start your own.',
+    tagline: 'Sample realm. Delete it from Realms when you’re ready to start your own.',
     createdAt: now,
   };
   const cid = campaign.id;

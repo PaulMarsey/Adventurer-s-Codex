@@ -14,6 +14,7 @@ import { ActivityIndicator, View } from 'react-native';
 import { color, font } from '@/components/theme';
 import { sampleCampaign } from '@/lib/seed';
 import { useStore } from '@/lib/store';
+import { PortalOverlay } from '@/components/Portal';
 
 // Pages opened from a link (or a reload) still get the tabs underneath, so Back works.
 export const unstable_settings = { initialRouteName: '(tabs)' };
@@ -73,6 +74,7 @@ export default function RootLayout() {
   return (
     <ThemeProvider value={theme}>
       <StatusBar style="light" />
+      <View style={{ flex: 1, backgroundColor: color.ink }}>
       <Stack
         screenOptions={{
           headerStyle: { backgroundColor: color.ink },
@@ -89,7 +91,7 @@ export default function RootLayout() {
         <Stack.Screen name="edit/[id]" options={{ presentation: 'modal', title: 'Edit' }} />
         <Stack.Screen name="session/[id]" options={{ title: 'Session prep' }} />
         <Stack.Screen name="secrets" options={{ title: 'Secrets & clues' }} />
-        <Stack.Screen name="campaigns" options={{ presentation: 'modal', title: 'Campaigns' }} />
+        <Stack.Screen name="campaigns" options={{ presentation: 'modal', title: 'Realms' }} />
         <Stack.Screen name="table" options={{ presentation: 'fullScreenModal', headerShown: false }} />
         <Stack.Screen name="zero" options={{ title: 'Session Zero' }} />
         <Stack.Screen name="casebook" options={{ title: 'Casebook' }} />
@@ -97,6 +99,8 @@ export default function RootLayout() {
         <Stack.Screen name="settings" options={{ presentation: 'modal', title: 'AI helper' }} />
         <Stack.Screen name="describe/[id]" options={{ presentation: 'modal', title: 'Describe this place' }} />
       </Stack>
+      <PortalOverlay />
+      </View>
     </ThemeProvider>
   );
 }

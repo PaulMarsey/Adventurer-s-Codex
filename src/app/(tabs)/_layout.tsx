@@ -3,14 +3,15 @@ import type { ColorValue } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/components/ui';
 import { color, font } from '@/components/theme';
-import { useIsDm } from '@/lib/hooks';
+import { useDmTools } from '@/lib/hooks';
 
 const tabIcon =
   (name: string) =>
   ({ color: tint, size }: { color: ColorValue; size: number }) => <Icon name={name} size={size} tint={String(tint)} />;
 
 export default function TabsLayout() {
-  const isDm = useIsDm();
+  // Prep where you run the realm; a journal where you visit one, or preview as a player.
+  const isDm = useDmTools();
   const insets = useSafeAreaInsets();
   return (
     <Tabs
@@ -30,7 +31,7 @@ export default function TabsLayout() {
         sceneStyle: { backgroundColor: color.ink },
       }}
     >
-      <Tabs.Screen name="index" options={{ title: 'Campaign', headerShown: false, tabBarIcon: tabIcon('book-open-page-variant') }} />
+      <Tabs.Screen name="index" options={{ title: 'Realm', headerShown: false, tabBarIcon: tabIcon('book-open-page-variant') }} />
       <Tabs.Screen
         name="prep"
         options={{ title: isDm ? 'Prep' : 'Journal', tabBarIcon: tabIcon(isDm ? 'feather' : 'script-text') }}

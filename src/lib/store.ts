@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { mergeBackup, type Backup } from './backup';
+import { appearanceType, linkView } from './realms';
 import { newId, today } from './id';
 import { appStorage } from './storage';
 import { defaultAbilities, typeInfo } from './templates';
@@ -15,11 +16,13 @@ import type {
   GameSystem,
   Mode,
   RandomTable,
+  RealmRole,
   Secret,
   Session,
   TableEntry,
   TableShow,
 } from './types';
+import { ROSTER_ID } from './types';
 
 const EMPTY_ENCOUNTER: Encounter = { combatants: [], round: 1, turn: 0 };
 
@@ -50,6 +53,8 @@ interface State {
   mode: Mode;
   tableShow: TableShow | null;
   seeded: boolean;
+  /** The portal animation between realms. Not saved. */
+  portal: { name: string; role: 'dm' | 'player'; at: number } | null;
 
   setMode: (mode: Mode) => void;
   markSeeded: () => void;
@@ -57,10 +62,19 @@ interface State {
   /** Add campaigns from a backup, replacing any with the same id. */
   restoreBackup: (backup: Backup) => void;
 
-  createCampaign: (name: string, system: GameSystem, tagline?: string) => string;
+  /** A realm you run, or one you visit as a player (with the DM's name). */
+  createCampaign: (name: string, system: GameSystem, tagline?: string, role?: RealmRole, runBy?: string) => string;
   updateCampaign: (id: string, patch: Partial<Campaign>) => void;
   deleteCampaign: (id: string) => void;
   setActiveCampaign: (id: string) => void;
+  /** Switch realm with the portal animation. */
+  travelTo: (id: string) => void;
+  clearPortal: () => void;
+
+  /** A new character in your roster, outside every realm. */
+  createCharacter: (patch?: Partial<Entity>) => string;
+  /** Show a roster character in a realm: a PC where you play, an NPC where you're the DM. */
+  bringCharacter: (characterId: string, realmId: string) => string;
 
   createEntity: (type: EntityType, patch?: Partial<Entity>) => string;
   updateEntity: (id: string, patch: Partial<Entity>) => void;
@@ -143,6 +157,7 @@ export const useStore = create<State>()(
         mode: 'dm',
         tableShow: null,
         seeded: false,
+        portal: null,
 
         setMode: (mode) => set({ mode }),
         markSeeded: () => set({ seeded: true }),
@@ -178,10 +193,15 @@ export const useStore = create<State>()(
             };
           }),
 
-        createCampaign: (name, system, tagline = '') => {
+        createCampaign: (name, system, tagline = '', role = 'dm', runBy = '') => {
           const id = newId();
+          const realm: Campaign = { id, name, system, tagline, createdAt: Date.now() };
+          if (role === 'player') {
+            realm.role = 'player';
+            realm.runBy = runBy;
+          }
           set((s) => ({
-            campaigns: [...s.campaigns, { id, name, system, tagline, createdAt: Date.now() }],
+            campaigns: [...s.campaigns, realm],
             activeCampaignId: id,
           }));
           return id;
@@ -205,6 +225,69 @@ export const useStore = create<State>()(
             };
           }),
         setActiveCampaign: (id) => set({ activeCampaignId: id, tableShow: null }),
+        travelTo: (id) => {
+          const realm = get().campaigns.find((c) => c.id === id);
+          if (!realm) return;
+          set({
+            activeCampaignId: id,
+            tableShow: null,
+            portal: { name: realm.name, role: realm.role ?? 'dm', at: Date.now() },
+          });
+        },
+        clearPortal: () => set({ portal: null }),
+
+        createCharacter: (patch = {}) => {
+          const info = typeInfo('pc');
+          const now = Date.now();
+          const id = newId();
+          const character: Entity = {
+            id,
+            campaignId: ROSTER_ID,
+            type: 'pc',
+            title: '',
+            summary: '',
+            body: '',
+            fields: info.fields.map((key) => ({ key, value: '' })),
+            abilities: defaultAbilities('dnd5e'),
+            stats: { hp: 10, maxHp: 10, ac: 10, initBonus: 0 },
+            tags: [],
+            visibility: 'players',
+            createdAt: now,
+            updatedAt: now,
+            ...patch,
+          };
+          set((s) => ({ entities: [...s.entities, character] }));
+          return id;
+        },
+        bringCharacter: (characterId, realmId) => {
+          const s = get();
+          const character = s.entities.find((e) => e.id === characterId && e.campaignId === ROSTER_ID);
+          const realm = s.campaigns.find((c) => c.id === realmId);
+          if (!character || !realm) return '';
+          const already = s.entities.find((e) => e.campaignId === realmId && e.characterId === characterId);
+          if (already) return already.id;
+          const visiting = realm.role === 'player';
+          const type = appearanceType(realm.role);
+          const now = Date.now();
+          const id = newId();
+          const entry: Entity = {
+            id,
+            campaignId: realmId,
+            type,
+            title: character.title,
+            summary: '',
+            body: '',
+            fields: [],
+            abilities: [],
+            tags: [],
+            visibility: visiting ? 'players' : 'dm',
+            characterId,
+            createdAt: now,
+            updatedAt: now,
+          };
+          set((st) => ({ entities: [...st.entities, entry] }));
+          return id;
+        },
 
         createEntity: (type, patch = {}) => {
           const cid = active();
@@ -237,7 +320,14 @@ export const useStore = create<State>()(
           })),
         deleteEntity: (id) =>
           set((s) => ({
-            entities: s.entities.filter((e) => e.id !== id),
+            // A roster character leaving keeps its realm appearances as plain copies.
+            entities: s.entities
+              .filter((e) => e.id !== id)
+              .map((e) => {
+                if (e.characterId !== id) return e;
+                const { characterId: _gone, ...snapshot } = linkView(e, s.entities.find((x) => x.id === id));
+                return snapshot;
+              }),
             sessions: s.sessions.map((x) => {
               const { [id]: _gone, ...characterNotes } = x.characterNotes;
               return {
@@ -251,9 +341,12 @@ export const useStore = create<State>()(
             tableShow: s.tableShow?.kind === 'entity' && s.tableShow.id === id ? null : s.tableShow,
           })),
         adjustEntityHp: (id, delta) =>
-          set((s) => ({
+          set((s) => {
+            // Damage to a linked character lands on the roster character, so it carries between realms.
+            const target = s.entities.find((e) => e.id === id)?.characterId ?? id;
+            return {
             entities: s.entities.map((e) =>
-              e.id === id && e.stats
+              e.id === target && e.stats
                 ? {
                     ...e,
                     stats: { ...e.stats, hp: Math.max(0, Math.min(e.stats.maxHp, e.stats.hp + delta)) },
@@ -261,7 +354,8 @@ export const useStore = create<State>()(
                   }
                 : e,
             ),
-          })),
+            };
+          }),
 
         toggleCurrent: (id) =>
           set((s) => ({ entities: s.entities.map((e) => (e.id === id ? { ...e, current: !e.current } : e)) })),
@@ -427,7 +521,9 @@ export const useStore = create<State>()(
           });
           // Keep the character sheet in step with the tracker.
           if (target.isPc && target.entityId) {
-            const entity = get().entities.find((e) => e.id === target.entityId);
+            // A linked character's hit points live on the roster character.
+            const entry = get().entities.find((e) => e.id === target.entityId);
+            const entity = entry?.characterId ? get().entities.find((e) => e.id === entry.characterId) : entry;
             if (entity?.stats) get().updateEntity(entity.id, { stats: { ...entity.stats, hp } });
           }
         },
@@ -465,6 +561,7 @@ export const useStore = create<State>()(
       name: 'adventurers-codex',
       version: 2,
       storage: createJSONStorage(() => appStorage),
+      partialize: ({ portal: _portal, ...rest }) => rest,
       migrate: (persisted, version) => {
         const state = (persisted ?? {}) as Record<string, unknown>;
         if (version < 2) {

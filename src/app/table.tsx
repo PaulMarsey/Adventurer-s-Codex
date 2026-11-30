@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Image, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Starfield } from '@/components/Ambient';
 import { EntityPicker } from '@/components/EntityPicker';
 import { RichText } from '@/components/RichText';
 import { Button, T } from '@/components/ui';
@@ -44,6 +45,7 @@ export default function TableScreen() {
 
   return (
     <View style={styles.root}>
+      <Starfield />
       <Pressable
         style={{ flex: 1 }}
         onPress={() => setControls((c) => !c)}

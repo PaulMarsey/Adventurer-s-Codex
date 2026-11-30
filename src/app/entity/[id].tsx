@@ -6,11 +6,12 @@ import { InlineText, RichText } from '@/components/RichText';
 import { Button, Empty, HpBar, Icon, IconButton, Row, SectionHeader, Screen, T } from '@/components/ui';
 import { color, font, radius } from '@/components/theme';
 import { rollInitiative, signed } from '@/lib/dice';
-import { useCampaignEntities, useEntity, useIsDm, useSessions, useSystem } from '@/lib/hooks';
+import { TravelPanel } from '@/components/Travel';
+import { useCampaignEntities, useDmTools, useEntity, useIsDm, useRawEntity, useSessions, useSystem } from '@/lib/hooks';
 import { mentions } from '@/lib/richtext';
 import { useStore } from '@/lib/store';
 import { abilityModifier, field, typeInfo } from '@/lib/templates';
-import type { Session } from '@/lib/types';
+import { ROSTER_ID, type Session } from '@/lib/types';
 
 function sessionText(s: Session) {
   return [
@@ -27,7 +28,9 @@ export default function EntityScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const entity = useEntity(id);
+  const raw = useRawEntity(id);
   const isDm = useIsDm();
+  const dmTools = useDmTools();
   const system = useSystem();
   const all = useCampaignEntities();
   const sessions = useSessions();
@@ -66,7 +69,12 @@ export default function EntityScreen() {
   const steps = entity.steps ?? [];
   const stepsDone = steps.filter((x) => x.done).length;
   const abilities = entity.abilities.filter((a) => a.value.trim());
-  const canEdit = isDm || entity.type === 'pc';
+  const isRoster = entity.campaignId === ROSTER_ID;
+  // A linked entry edits the roster character it shows.
+  const canEdit = isDm || entity.type === 'pc' || isRoster;
+  const editId = raw?.characterId ?? entity.id;
+  // Visibility, the Current tag and the area helper belong to realms you run.
+  const isDmHere = dmTools && !isRoster;
 
   return (
     <Screen>
@@ -79,7 +87,7 @@ export default function EntityScreen() {
                 icon="pencil-outline"
                 label="Edit"
                 tint={color.verdigris}
-                onPress={() => router.push(`/edit/${entity.id}`)}
+                onPress={() => router.push(`/edit/${editId}`)}
               />
             ) : null,
         }}
@@ -109,7 +117,9 @@ export default function EntityScreen() {
         ) : null}
       </View>
 
-      {isDm ? (
+      {raw ? <TravelPanel raw={raw} /> : null}
+
+      {isDmHere ? (
         <Pressable
           accessibilityRole="switch"
           accessibilityState={{ checked: entity.visibility === 'players' }}
@@ -135,7 +145,7 @@ export default function EntityScreen() {
         </Pressable>
       ) : null}
 
-      {isDm ? (
+      {isDmHere ? (
         <Pressable
           accessibilityRole="switch"
           accessibilityState={{ checked: !!entity.current }}
@@ -151,7 +161,7 @@ export default function EntityScreen() {
       ) : null}
 
       <View style={styles.actions}>
-        {isDm && entity.type === 'location' ? (
+        {dmTools && entity.type === 'location' ? (
           <Button
             label="Describe this place"
             icon="auto-fix"
@@ -290,7 +300,7 @@ export default function EntityScreen() {
           <RichText text={entity.body} title={entity.title} />
         </View>
       ) : canEdit ? (
-        <Pressable onPress={() => router.push(`/edit/${entity.id}`)} style={styles.emptyBody}>
+        <Pressable onPress={() => router.push(`/edit/${editId}`)} style={styles.emptyBody}>
           <T muted italic>
             Nothing written yet. Tap to add notes.
           </T>

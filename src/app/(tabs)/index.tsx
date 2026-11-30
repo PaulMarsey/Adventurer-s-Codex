@@ -2,11 +2,13 @@ import { useRouter } from 'expo-router';
 import { Linking, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NeedsCampaign } from '@/components/NeedsCampaign';
+import { GalaxyOrb } from '@/components/Orb';
 import { Portrait } from '@/components/Portrait';
 import { InlineText } from '@/components/RichText';
 import { Button, HpBar, Icon, IconButton, Row, SectionHeader, Screen, T } from '@/components/ui';
-import { color, font, radius } from '@/components/theme';
-import { useCampaign, useIsDm, useSecrets, useSessions, useSystem, useVisibleEntities } from '@/lib/hooks';
+import { color, font, radius, roleTint } from '@/components/theme';
+import { useCampaign, useDmTools, useIsDm, useRealmRole, useRoster, useSecrets, useSessions, useSystem, useVisibleEntities } from '@/lib/hooks';
+import type { Entity } from '@/lib/types';
 import { useAiSettings } from '@/lib/ai';
 import { apkUrl, useInstallPrompt } from '@/lib/install';
 import { useStore } from '@/lib/store';
@@ -50,6 +52,7 @@ function Home() {
   const campaign = useCampaign()!;
   const system = useSystem();
   const isDm = useIsDm();
+  const dmTools = useDmTools();
   const party = useVisibleEntities('pc');
   const sessions = useSessions();
   const secrets = useSecrets();
@@ -58,35 +61,84 @@ function Home() {
   const unrevealed = secrets.filter((s) => !s.revealed).length;
   const install = useInstallPrompt();
   const hasAiKey = useAiSettings((s) => !!s.apiKey);
+  const role = useRealmRole();
+  const visiting = role === 'player';
+  const tint = roleTint(role);
+  const mine = party.filter((pc) => pc.characterId);
+  const others = visiting ? party.filter((pc) => !pc.characterId) : party;
 
   return (
     <Screen>
-      <View style={[styles.hero, { paddingTop: insets.top + 20 }]}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityHint="Switch or manage campaigns"
-          onPress={() => router.push('/campaigns')}
-          style={styles.switcher}
-        >
-          <T v="caption">{system.label}</T>
-          <Icon name="swap-horizontal" size={16} tint={color.verdigris} />
-          <T v="caption" tint={color.verdigris}>
-            Switch
-          </T>
-        </Pressable>
-        <T v="display" accessibilityRole="header">
-          {campaign.name}
-        </T>
-        {campaign.tagline ? (
-          <T muted italic>
-            {campaign.tagline}
-          </T>
-        ) : null}
+      <View style={[styles.hero, { paddingTop: insets.top + 16 }]}>
+        <View style={styles.heroTop}>
+          <View style={[styles.rolePill, { borderColor: tint }]}>
+            <Icon name={visiting ? 'orbit' : 'lamp'} size={14} tint={tint} />
+            <T v="caption" tint={tint}>
+              {visiting ? (campaign.runBy ? `Visiting ${campaign.runBy}’s realm` : 'A realm you visit') : 'Your realm'}
+            </T>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Travel to another realm"
+            onPress={() => router.push('/campaigns')}
+            style={styles.switcher}
+          >
+            <Icon name="orbit" size={16} tint={color.verdigris} />
+            <T v="caption" tint={color.verdigris}>
+              Realms
+            </T>
+          </Pressable>
+        </View>
+        <View style={styles.heroBody}>
+          <View style={{ flex: 1, gap: 6 }}>
+            <T v="display" accessibilityRole="header">
+              {campaign.name}
+            </T>
+            {campaign.tagline ? (
+              <T muted italic>
+                {campaign.tagline}
+              </T>
+            ) : null}
+            <T v="caption">
+              {visiting ? `${system.label}. You’re a player here; your journal is yours alone.` : `${system.label}. The whole world at your fingertips.`}
+            </T>
+          </View>
+          <GalaxyOrb size={116} role={role} />
+        </View>
       </View>
 
-      <ModeSwitch />
+      {visiting ? <HereAs mine={mine} /> : <ModeSwitch />}
 
-      {isDm ? (
+      {visiting ? (
+        <View style={styles.nextCard}>
+          <T v="caption">{last ? 'Last time' : 'Your journal'}</T>
+          {last ? (
+            <>
+              <T v="heading">
+                {last.number}. {last.title || 'Untitled session'}
+              </T>
+              {last.recap ? <InlineText text={last.recap} numberOfLines={4} /> : <T muted italic>No notes written yet.</T>}
+            </>
+          ) : (
+            <T muted>Nothing written yet. After each game, note what happened, who you met and what you found.</T>
+          )}
+          <View style={styles.nextFooter}>
+            <Button
+              label="New journal entry"
+              icon="feather"
+              variant="primary"
+              compact
+              onPress={() => {
+                const { createSession, updateSession } = useStore.getState();
+                const id = createSession();
+                updateSession(id, { status: 'played' });
+                router.push(`/session/${id}`);
+              }}
+            />
+            {last ? <Button label="Open" compact onPress={() => router.push(`/session/${last.id}`)} /> : null}
+          </View>
+        </View>
+      ) : dmTools ? (
         <>
           {next ? (
             <Pressable
@@ -133,7 +185,7 @@ function Home() {
       ) : null}
 
       <SectionHeader
-        title="Party"
+        title={visiting ? 'The rest of the party' : 'Party'}
         action={
           isDm ? (
             <Button
@@ -145,10 +197,10 @@ function Home() {
           ) : undefined
         }
       />
-      {party.length === 0 ? (
-        <T muted>No player characters yet.</T>
+      {others.length === 0 ? (
+        <T muted>{visiting ? 'No one else yet.' : 'No player characters yet.'}</T>
       ) : (
-        party.map((pc, i) => {
+        others.map((pc, i) => {
           const detail = pc.fields
             .filter((f) => ['Class', 'Level', 'Player'].includes(f.key) && f.value)
             .map((f) => (f.key === 'Level' ? `level ${f.value}` : f.value))
@@ -159,7 +211,7 @@ function Home() {
               title={pc.title || 'Unnamed'}
               subtitle={detail || pc.summary}
               left={<Portrait entity={pc} size={42} />}
-              last={i === party.length - 1}
+              last={i === others.length - 1}
               onPress={() => router.push(`/entity/${pc.id}`)}
               right={
                 pc.stats ? (
@@ -179,15 +231,18 @@ function Home() {
         })
       )}
 
-      {campaign.tokens && party.length ? <Tokens /> : null}
+      {campaign.tokens && (visiting ? mine.length : party.length) ? <Tokens only={visiting ? mine : undefined} /> : null}
 
-      <SectionHeader title="At the table" />
-      <Row
-        icon="television"
-        title="Table screen"
-        subtitle="Show a portrait or map to the players on a second screen"
-        onPress={() => router.push('/table')}
-      />
+      <SectionHeader title={visiting ? 'Your notes' : 'At the table'} />
+      {visiting ? null : (
+        <Row
+          icon="television"
+          title="Table screen"
+          subtitle="Show a portrait or map to the players on a second screen"
+          onPress={() => router.push('/table')}
+        />
+      )}
+      {visiting ? null : (
       <Row
         icon="seal"
         iconTint={isDm ? color.waxText : color.verdigris}
@@ -199,13 +254,14 @@ function Home() {
         }
         onPress={() => router.push('/secrets')}
       />
+      )}
       <Row
-        icon="archive-outline"
-        title="Vault catalogue"
-        subtitle="Every curio's rule, safe handling and where it is now"
+        icon={visiting ? 'treasure-chest' : 'archive-outline'}
+        title={visiting ? 'Items and loot' : 'Vault catalogue'}
+        subtitle={visiting ? 'Curios, magic items and things you carry' : "Every curio's rule, safe handling and where it is now"}
         onPress={() => router.push('/catalogue')}
       />
-      {isDm ? (
+      {dmTools ? (
         <Row
           icon="auto-fix"
           title="AI helper settings"
@@ -214,9 +270,9 @@ function Home() {
         />
       ) : null}
       <Row
-        icon="tray-arrow-down"
-        title="Campaigns and backup"
-        subtitle="Switch campaigns, or save a backup to move them between devices"
+        icon="orbit"
+        title="Realms, characters and backup"
+        subtitle="Travel between realms, keep your travelling characters, back everything up"
         onPress={() => router.push('/campaigns')}
         last={!install && !apkUrl}
       />
@@ -237,7 +293,7 @@ function Home() {
             <Row
               icon="android"
               title="Download the Android app"
-              subtitle="The latest APK. Move campaigns across with a backup file."
+              subtitle="The latest APK. Move realms across with a backup file."
               onPress={() => void Linking.openURL(apkUrl!)}
               last
             />
@@ -248,11 +304,76 @@ function Home() {
   );
 }
 
+/** In a realm you visit: the characters you've brought, and a way to join with another. */
+function HereAs({ mine }: { mine: Entity[] }) {
+  const router = useRouter();
+  const campaign = useCampaign()!;
+  const roster = useRoster();
+  const bringCharacter = useStore((s) => s.bringCharacter);
+  const system = useSystem();
+  const here = new Set(mine.map((m) => m.characterId));
+  const free = roster.filter((c) => !here.has(c.id));
+  return (
+    <View style={styles.hereAs}>
+      <T v="caption">{mine.length ? 'You’re here as' : 'Join this realm'}</T>
+      {mine.map((pc) => (
+        <Row
+          key={pc.id}
+          title={pc.title || 'Unnamed'}
+          subtitle={pc.summary || 'From your roster'}
+          left={<Portrait entity={pc} size={46} />}
+          onPress={() => router.push(`/entity/${pc.id}`)}
+          right={
+            pc.stats ? (
+              <View style={styles.partyStats}>
+                <T v="small" style={{ fontFamily: font.medium, textAlign: 'right' }}>
+                  {pc.stats.hp}/{pc.stats.maxHp}
+                </T>
+                <HpBar hp={pc.stats.hp} maxHp={pc.stats.maxHp} />
+                <T v="caption" style={{ textAlign: 'right' }}>
+                  {system.armourLabel} {pc.stats.ac}
+                </T>
+              </View>
+            ) : undefined
+          }
+          last
+        />
+      ))}
+      {free.length ? (
+        <View style={styles.joinRow}>
+          {free.map((c) => (
+            <Button
+              key={c.id}
+              label={mine.length ? `Bring ${c.title}` : `Join as ${c.title}`}
+              icon="account-arrow-right-outline"
+              compact
+              variant={mine.length ? 'quiet' : 'outline'}
+              onPress={() => bringCharacter(c.id, campaign.id)}
+            />
+          ))}
+        </View>
+      ) : null}
+      {roster.length === 0 ? (
+        <Button
+          label="Create a character to join with"
+          icon="plus"
+          variant="primary"
+          compact
+          style={{ alignSelf: 'flex-start' }}
+          onPress={() => router.push({ pathname: '/edit/[id]', params: { id: 'new', type: 'pc', roster: '1', join: campaign.id } })}
+        />
+      ) : null}
+      <T v="caption">Hit points and changes travel with your character back to your roster.</T>
+    </View>
+  );
+}
+
 /** House-rule tokens (e.g. Sweep Tokens): one row per PC with spend and earn buttons. */
-function Tokens() {
+function Tokens({ only }: { only?: Entity[] }) {
   const campaign = useCampaign()!;
   const rule = campaign.tokens!;
-  const party = useVisibleEntities('pc');
+  const everyone = useVisibleEntities('pc');
+  const party = only ?? everyone;
   const isDm = useIsDm();
   const setTokens = useStore((s) => s.setTokens);
   const resetTokens = useStore((s) => s.resetTokens);
@@ -292,8 +413,13 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  hero: { gap: 6, paddingTop: 36, paddingBottom: 18 },
-  switcher: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32, alignSelf: 'flex-start' },
+  hero: { gap: 10, paddingTop: 36, paddingBottom: 18 },
+  heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  heroBody: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  rolePill: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
+  switcher: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, paddingHorizontal: 4 },
+  hereAs: { backgroundColor: color.arcaneDeep, borderRadius: radius.m, padding: 14, gap: 8, marginBottom: 18 },
+  joinRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   modeWrap: { gap: 6, marginBottom: 18 },
   segment: {
     flexDirection: 'row',

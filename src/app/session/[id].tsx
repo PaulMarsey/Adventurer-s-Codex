@@ -13,7 +13,7 @@ import { confirm } from '@/lib/confirm';
 import { rollInitiative } from '@/lib/dice';
 import { encounterVerdict, formatCR, formatNumber, lazyBenchmark, parseCR } from '@/lib/forge';
 import { field } from '@/lib/templates';
-import { useCampaignEntities, useSecrets } from '@/lib/hooks';
+import { useCampaign, useCampaignEntities, useRealmRole, useSecrets } from '@/lib/hooks';
 import { useStore, type NewCombatant } from '@/lib/store';
 import type { Entity, EntityType, Session } from '@/lib/types';
 
@@ -248,6 +248,79 @@ function SecretPool({
   );
 }
 
+/**
+ * A session in a realm you visit: your own record of someone else's game. Who was
+ * there, what happened, who you met, where you went and what you came away with.
+ */
+function JournalEntry({ session, party, patch }: { session: Session; party: Entity[]; patch: (p: Partial<Session>) => void }) {
+  const attending = session.attendance ?? party.map((p) => p.id);
+  const toggle = (id: string) =>
+    patch({ attendance: attending.includes(id) ? attending.filter((x) => x !== id) : [...attending, id] });
+  return (
+    <>
+      <SectionHeader title="Who was there" />
+      {party.length === 0 ? (
+        <T muted italic>
+          Bring one of your characters in from the Realm tab, or add the rest of the party there.
+        </T>
+      ) : (
+        <View style={styles.chips}>
+          {party.map((pc) => (
+            <Chip
+              key={pc.id}
+              label={pc.title || 'Unnamed'}
+              icon={pc.characterId ? 'orbit' : undefined}
+              active={attending.includes(pc.id)}
+              onPress={() => toggle(pc.id)}
+            />
+          ))}
+        </View>
+      )}
+
+      <SectionHeader title="What happened" />
+      <EditableText
+        value={session.recap}
+        placeholder="The story so far: what you did, what went wrong, what you learned"
+        minHeight={140}
+        onSave={(recap) => patch({ recap })}
+      />
+
+      <SectionHeader title="People you met" />
+      <LinkedEntities
+        ids={session.npcIds}
+        types={['npc', 'villain', 'faction']}
+        pickerTitle="People you met"
+        emptyText="Who did you meet? Pick from your notes or add someone new."
+        onChange={(npcIds) => patch({ npcIds })}
+      />
+
+      <SectionHeader title="Places" />
+      <LinkedEntities
+        ids={session.locationIds}
+        types={['location']}
+        pickerTitle="Places you went"
+        emptyText="Where did the game take you?"
+        onChange={(locationIds) => patch({ locationIds })}
+      />
+
+      <SectionHeader title="Loot and rewards" />
+      <CheckList
+        items={session.rewards}
+        onChange={(rewards) => patch({ rewards })}
+        placeholder="Add something you came away with, e.g. 40 gp or [[Moonlit Compass]]"
+      />
+
+      <SectionHeader title="Your notes" />
+      <EditableText
+        value={session.gmNotes ?? ''}
+        placeholder="Leads to follow, debts you owe, questions for next time"
+        minHeight={120}
+        onSave={(gmNotes) => patch({ gmNotes })}
+      />
+    </>
+  );
+}
+
 export default function SessionScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
@@ -262,6 +335,8 @@ export default function SessionScreen() {
   const addCombatants = useStore((s) => s.addCombatants);
   const [newSecret, setNewSecret] = useState('');
   const [poolOpen, setPoolOpen] = useState(false);
+  const visiting = useRealmRole() === 'player';
+  const realm = useCampaign();
 
   if (!session) {
     return (
@@ -286,7 +361,7 @@ export default function SessionScreen() {
 
   return (
     <Screen>
-      <Stack.Screen options={{ title: `Session ${session.number}` }} />
+      <Stack.Screen options={{ title: visiting ? `${realm?.name ?? 'Journal'}, session ${session.number}` : `Session ${session.number}` }} />
 
       <TextInput
         value={session.title}
@@ -308,7 +383,7 @@ export default function SessionScreen() {
         </View>
         <View style={styles.status}>
           <Chip
-            label="Planned"
+            label={visiting ? 'Coming up' : 'Planned'}
             icon="feather"
             active={session.status === 'planned'}
             onPress={() => patch({ status: 'planned' })}
@@ -322,6 +397,10 @@ export default function SessionScreen() {
         </View>
       </View>
 
+      {visiting ? <JournalEntry session={session} party={party} patch={patch} /> : null}
+
+      {visiting ? null : (
+      <>
       <SectionHeader number={1} title="Review the characters" />
       {party.length ? <PartyTable session={session} party={party} onAttendance={(attendance) => patch({ attendance })} /> : null}
       {party.length === 0 ? (
@@ -499,14 +578,16 @@ export default function SessionScreen() {
         placeholder="What happened? Write it after the game."
         onSave={(recap) => patch({ recap })}
       />
+      </>
+      )}
 
       <Button
-        label="Delete session"
+        label={visiting ? 'Delete this entry' : 'Delete session'}
         icon="delete-outline"
         variant="danger"
         style={{ alignSelf: 'flex-start', marginTop: 32 }}
         onPress={() =>
-          confirm(`Delete session ${session.number}?`, 'Its secrets stay in the pool.', 'Delete', () => {
+          confirm(`Delete session ${session.number}?`, visiting ? 'Your notes for it are removed.' : 'Its secrets stay in the pool.', 'Delete', () => {
             deleteSession(session.id);
             router.back();
           })
@@ -519,6 +600,7 @@ export default function SessionScreen() {
 }
 
 const styles = StyleSheet.create({
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   titleInput: {
     fontFamily: font.display,
     fontSize: size.title,
