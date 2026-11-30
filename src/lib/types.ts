@@ -1,11 +1,32 @@
 export type GameSystem = 'dnd5e' | 'shadowrun' | 'other';
 
-export type EntityType = 'pc' | 'npc' | 'location' | 'faction' | 'item' | 'monster' | 'lore';
+export type EntityType = 'pc' | 'npc' | 'location' | 'villain' | 'faction' | 'item' | 'monster' | 'lore';
 
 /** Who can see an entity. "dm" entities never appear in player mode. */
 export type Visibility = 'dm' | 'players';
 
 export type Mode = 'dm' | 'player';
+
+/** What the table screen is showing: an article or a single read-aloud passage. */
+export type TableShow = { kind: 'entity'; id: string } | { kind: 'text'; title: string; text: string };
+
+/** Lazy DM Session Zero notes. Every section is shared with players except dmNotes. */
+export interface SessionZero {
+  pitch: string;
+  truths: string;
+  houseRules: string;
+  factions: string;
+  safety: string;
+  playerBrief: string;
+  dmNotes: string;
+}
+
+/** House-rule tokens such as Sweep Tokens or Inspiration. */
+export interface TokenRule {
+  name: string;
+  start: number;
+  max: number;
+}
 
 export interface Campaign {
   id: string;
@@ -13,6 +34,8 @@ export interface Campaign {
   system: GameSystem;
   tagline: string;
   createdAt: number;
+  zero?: SessionZero;
+  tokens?: TokenRule | null;
 }
 
 export interface KeyValue {
@@ -50,6 +73,12 @@ export interface Entity {
   tags: string[];
   visibility: Visibility;
   portrait?: string;
+  /** Tagged "Current": linked automatically into new session prep. */
+  current?: boolean;
+  /** Villains: sub-goals on the way to their major goal. */
+  steps?: CheckItem[];
+  /** PCs: house-rule tokens held right now. */
+  tokens?: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -87,6 +116,43 @@ export interface Session {
   /** Step 8 */
   rewards: CheckItem[];
   recap: string;
+  /** Free-form GM notes: scene guidance, rulings, handouts. */
+  gmNotes?: string;
+  /** PCs expected at the table (for the encounter benchmark). Missing means everyone. */
+  attendance?: string[];
+  /** How many of each linked monster are in the planned encounter. */
+  monsterCounts?: Record<string, number>;
+  /** The casebook idea this session was prepped from. */
+  ideaId?: string;
+  createdAt: number;
+}
+
+/** A potential case or adventure idea in the casebook. */
+export interface CaseIdea {
+  id: string;
+  campaignId: string;
+  title: string;
+  hook: string;
+  truth: string;
+  thread: string;
+  status: 'open' | 'used';
+  sessionId?: string;
+  createdAt: number;
+}
+
+export interface TableEntry {
+  from: number;
+  to: number;
+  text: string;
+}
+
+/** A random table to roll on, e.g. d100 next cases. */
+export interface RandomTable {
+  id: string;
+  campaignId: string;
+  title: string;
+  die: number;
+  entries: TableEntry[];
   createdAt: number;
 }
 
@@ -110,6 +176,8 @@ export interface Combatant {
   conditions: string[];
   entityId?: string;
   isPc: boolean;
+  /** Challenge rating, for comparing the fight with the encounter benchmark. */
+  cr?: number;
 }
 
 export interface Encounter {

@@ -79,3 +79,23 @@ test('drops records that point at campaigns not in the file', () => {
 test('names files by date', () => {
   assert.equal(backupFileName(new Date(2026, 10, 3)), 'adventurers-codex-2026-11-03.json');
 });
+
+test('version 1 backups still restore, with an empty casebook', () => {
+  const v1 = { ...makeBackup(here), version: 1 } as Record<string, unknown>;
+  delete v1.ideas;
+  delete v1.tables;
+  const parsed = parseBackup(JSON.stringify(v1));
+  assert.deepEqual(parsed.ideas, []);
+  assert.deepEqual(parsed.tables, []);
+});
+
+test('casebook ideas and tables travel with their campaign', () => {
+  const idea = { id: 'i1', campaignId: 'a', title: 'The Chalk Door', hook: '', truth: '', thread: '', status: 'open' as const, createdAt: 0 };
+  const table = { id: 't1', campaignId: 'b', title: 'Next case', die: 100, entries: [], createdAt: 0 };
+  const backup = makeBackup({ ...here, campaigns: [here.campaigns[0]], ideas: [idea], tables: [table] });
+  assert.deepEqual(backup.ideas.map((i) => i.id), ['i1']);
+  assert.deepEqual(backup.tables, []);
+  const merged = mergeBackup({ ...here, ideas: [], tables: [table] }, parseBackup(JSON.stringify(backup)));
+  assert.deepEqual(merged.ideas.map((i) => i.id), ['i1']);
+  assert.deepEqual(merged.tables.map((t) => t.id), ['t1']);
+});

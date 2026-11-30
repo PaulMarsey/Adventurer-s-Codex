@@ -5,6 +5,6 @@ import type { StateStorage } from 'zustand/middleware';
 export const appStorage: StateStorage = AsyncStorage;
 
 /** Another window changed the saved data. Only happens on the web. */
-export function onExternalChange(_listener: () => void): () => void {
+export function onExternalChange(_listener: (name: string) => void): () => void {
   return () => {};
 }

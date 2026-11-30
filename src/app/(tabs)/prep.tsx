@@ -5,7 +5,8 @@ import { NeedsCampaign } from '@/components/NeedsCampaign';
 import { RichText } from '@/components/RichText';
 import { Button, Empty, IconButton, Row, SectionHeader, Screen, T } from '@/components/ui';
 import { color } from '@/components/theme';
-import { useIsDm, useSecrets, useSessions } from '@/lib/hooks';
+import { useIdeas, useIsDm, useSecrets, useSessions, useVisibleEntities } from '@/lib/hooks';
+import { field } from '@/lib/templates';
 import { useStore } from '@/lib/store';
 
 function formatDate(iso: string) {
@@ -19,6 +20,8 @@ function DmPrep() {
   const navigation = useNavigation();
   const sessions = useSessions();
   const secrets = useSecrets();
+  const villains = useVisibleEntities('villain');
+  const openIdeas = useIdeas().filter((i) => i.status === 'open');
   const createSession = useStore((s) => s.createSession);
 
   const newSession = () => router.push(`/session/${createSession()}`);
@@ -63,6 +66,57 @@ function DmPrep() {
         })
       )}
 
+      <SectionHeader title="Tools" />
+      <Row
+        icon="book-open-variant"
+        iconTint={color.verdigris}
+        title="Casebook"
+        subtitle={`${openIdeas.length} potential ${openIdeas.length === 1 ? 'case' : 'cases'}, plus tables to roll on`}
+        onPress={() => router.push('/casebook')}
+      />
+      <Row
+        icon="auto-fix"
+        iconTint={color.verdigris}
+        title="Describe a place"
+        subtitle="AI read-aloud text for somewhere the players just wandered into"
+        onPress={() => router.push('/describe/new')}
+      />
+      <Row
+        icon="lighthouse"
+        iconTint={color.verdigris}
+        title="Session Zero"
+        subtitle="Pitch, six truths, house rules, safety tools, player brief"
+        onPress={() => router.push('/zero')}
+        last
+      />
+
+      <SectionHeader
+        title="Villains"
+        action={<Button label="Add" icon="plus" compact onPress={() => router.push({ pathname: '/edit/[id]', params: { id: 'new', type: 'villain' } })} />}
+      />
+      <T v="caption" style={{ marginBottom: 4 }}>
+        Think through their eyes before each session. What do they do next?
+      </T>
+      {villains.length === 0 ? <T muted italic>No villains yet.</T> : null}
+      {villains.map((v, i) => {
+        const steps = v.steps ?? [];
+        const done = steps.filter((x) => x.done).length;
+        const goal = field(v.fields, 'Major goal');
+        return (
+          <Row
+            key={v.id}
+            icon="chess-king"
+            iconTint={color.waxText}
+            title={v.title}
+            subtitle={[goal ? `Goal: ${goal.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, a, b) => b ?? a)}` : v.summary, steps.length ? `${done} of ${steps.length} steps done` : '']
+              .filter(Boolean)
+              .join('. ')}
+            onPress={() => router.push(`/entity/${v.id}`)}
+            last={i === villains.length - 1}
+          />
+        );
+      })}
+
       <SectionHeader title="Secrets & clues" />
       <Row
         icon="seal"
@@ -104,6 +158,13 @@ function Journal() {
 
   return (
     <Screen>
+      <Row
+        icon="lighthouse"
+        iconTint={color.verdigris}
+        title="Campaign guide"
+        subtitle="The pitch, truths, house rules and safety tools"
+        onPress={() => router.push('/zero')}
+      />
       <Row
         icon="seal"
         iconTint={color.verdigris}

@@ -91,6 +91,11 @@ export default function RootLayout() {
         <Stack.Screen name="secrets" options={{ title: 'Secrets & clues' }} />
         <Stack.Screen name="campaigns" options={{ presentation: 'modal', title: 'Campaigns' }} />
         <Stack.Screen name="table" options={{ presentation: 'fullScreenModal', headerShown: false }} />
+        <Stack.Screen name="zero" options={{ title: 'Session Zero' }} />
+        <Stack.Screen name="casebook" options={{ title: 'Casebook' }} />
+        <Stack.Screen name="catalogue" options={{ title: 'Vault catalogue' }} />
+        <Stack.Screen name="settings" options={{ presentation: 'modal', title: 'AI helper' }} />
+        <Stack.Screen name="describe/[id]" options={{ presentation: 'modal', title: 'Describe this place' }} />
       </Stack>
     </ThemeProvider>
   );

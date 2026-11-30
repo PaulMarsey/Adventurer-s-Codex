@@ -1,4 +1,4 @@
-import type { Campaign, Entity, Secret, Session } from './types';
+import type { Campaign, CaseIdea, Entity, RandomTable, Secret, Session } from './types';
 
 /**
  * Backup files move campaigns between devices, e.g. from the web app to the
@@ -7,7 +7,7 @@ import type { Campaign, Entity, Secret, Session } from './types';
  */
 
 export const BACKUP_FORMAT = 'adventurers-codex-backup';
-export const BACKUP_VERSION = 1;
+export const BACKUP_VERSION = 2;
 
 export interface Backup {
   format: typeof BACKUP_FORMAT;
@@ -17,6 +17,9 @@ export interface Backup {
   entities: Entity[];
   sessions: Session[];
   secrets: Secret[];
+  /** Added in version 2. */
+  ideas: CaseIdea[];
+  tables: RandomTable[];
 }
 
 export interface CampaignData {
@@ -24,6 +27,8 @@ export interface CampaignData {
   entities: Entity[];
   sessions: Session[];
   secrets: Secret[];
+  ideas?: CaseIdea[];
+  tables?: RandomTable[];
 }
 
 export class BackupError extends Error {}
@@ -39,6 +44,8 @@ export function makeBackup(data: CampaignData, now: Date = new Date()): Backup {
     entities: mine(data.entities),
     sessions: mine(data.sessions),
     secrets: mine(data.secrets),
+    ideas: mine(data.ideas ?? []),
+    tables: mine(data.tables ?? []),
   };
 }
 
@@ -81,6 +88,8 @@ export function parseBackup(text: string): Backup {
     entities: (data.entities as unknown[]).filter(belongs) as Entity[],
     sessions: (data.sessions as unknown[]).filter(belongs) as Session[],
     secrets: (data.secrets as unknown[]).filter(belongs) as Secret[],
+    ideas: (Array.isArray(data.ideas) ? data.ideas : []).filter(belongs) as CaseIdea[],
+    tables: (Array.isArray(data.tables) ? data.tables : []).filter(belongs) as RandomTable[],
   };
 }
 
@@ -88,7 +97,10 @@ export function parseBackup(text: string): Backup {
  * Add the backup's campaigns. A campaign that's already here (same id) is
  * replaced by the backup's copy; everything else is left alone.
  */
-export function mergeBackup(current: CampaignData, backup: Backup): CampaignData & { replaced: string[]; added: string[] } {
+export function mergeBackup(
+  current: CampaignData,
+  backup: Backup,
+): Required<CampaignData> & { replaced: string[]; added: string[] } {
   const incoming = new Set(backup.campaigns.map((c) => c.id));
   const existing = new Set(current.campaigns.map((c) => c.id));
   const keep = <T extends { campaignId: string }>(list: T[]) => list.filter((x) => !incoming.has(x.campaignId));
@@ -97,6 +109,8 @@ export function mergeBackup(current: CampaignData, backup: Backup): CampaignData
     entities: [...keep(current.entities), ...backup.entities],
     sessions: [...keep(current.sessions), ...backup.sessions],
     secrets: [...keep(current.secrets), ...backup.secrets],
+    ideas: [...keep(current.ideas ?? []), ...(backup.ideas ?? [])],
+    tables: [...keep(current.tables ?? []), ...(backup.tables ?? [])],
     replaced: backup.campaigns.filter((c) => existing.has(c.id)).map((c) => c.id),
     added: backup.campaigns.filter((c) => !existing.has(c.id)).map((c) => c.id),
   };

@@ -4,9 +4,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NeedsCampaign } from '@/components/NeedsCampaign';
 import { Portrait } from '@/components/Portrait';
 import { InlineText } from '@/components/RichText';
-import { Button, HpBar, Icon, Row, SectionHeader, Screen, T } from '@/components/ui';
+import { Button, HpBar, Icon, IconButton, Row, SectionHeader, Screen, T } from '@/components/ui';
 import { color, font, radius } from '@/components/theme';
 import { useCampaign, useIsDm, useSecrets, useSessions, useSystem, useVisibleEntities } from '@/lib/hooks';
+import { useAiSettings } from '@/lib/ai';
 import { apkUrl, useInstallPrompt } from '@/lib/install';
 import { useStore } from '@/lib/store';
 
@@ -56,6 +57,7 @@ function Home() {
   const last = sessions.find((s) => s.status === 'played');
   const unrevealed = secrets.filter((s) => !s.revealed).length;
   const install = useInstallPrompt();
+  const hasAiKey = useAiSettings((s) => !!s.apiKey);
 
   return (
     <Screen>
@@ -177,6 +179,8 @@ function Home() {
         })
       )}
 
+      {campaign.tokens && party.length ? <Tokens /> : null}
+
       <SectionHeader title="At the table" />
       <Row
         icon="television"
@@ -195,6 +199,20 @@ function Home() {
         }
         onPress={() => router.push('/secrets')}
       />
+      <Row
+        icon="archive-outline"
+        title="Vault catalogue"
+        subtitle="Every curio's rule, safe handling and where it is now"
+        onPress={() => router.push('/catalogue')}
+      />
+      {isDm ? (
+        <Row
+          icon="auto-fix"
+          title="AI helper settings"
+          subtitle={hasAiKey ? 'Connected. Describe any location from its article.' : 'Add your Claude API key to describe places'}
+          onPress={() => router.push('/settings')}
+        />
+      ) : null}
       <Row
         icon="tray-arrow-down"
         title="Campaigns and backup"
@@ -227,6 +245,41 @@ function Home() {
         </>
       ) : null}
     </Screen>
+  );
+}
+
+/** House-rule tokens (e.g. Sweep Tokens): one row per PC with spend and earn buttons. */
+function Tokens() {
+  const campaign = useCampaign()!;
+  const rule = campaign.tokens!;
+  const party = useVisibleEntities('pc');
+  const isDm = useIsDm();
+  const setTokens = useStore((s) => s.setTokens);
+  const resetTokens = useStore((s) => s.resetTokens);
+  return (
+    <>
+      <SectionHeader
+        title={rule.name}
+        action={isDm ? <Button label="New job" icon="refresh" compact accessibilityLabel={`New job: reset everyone to ${rule.start}`} onPress={resetTokens} /> : undefined}
+      />
+      {party.map((pc) => {
+        const n = pc.tokens ?? rule.start;
+        return (
+          <View key={pc.id} style={styles.tokenRow}>
+            <T style={{ flex: 1 }} numberOfLines={1}>
+              {pc.title}
+            </T>
+            <IconButton icon="minus" label={`${pc.title} spends a token`} size={18} onPress={() => setTokens(pc.id, n - 1)} />
+            <View style={styles.pips} accessibilityLabel={`${n} of ${rule.max}`}>
+              {Array.from({ length: rule.max }, (_, i) => (
+                <Icon key={i} name={i < n ? 'circle' : 'circle-outline'} size={16} tint={i < n ? color.hpLow : color.dim} />
+              ))}
+            </View>
+            <IconButton icon="plus" label={`${pc.title} earns a token`} size={18} onPress={() => setTokens(pc.id, n + 1)} />
+          </View>
+        );
+      })}
+    </>
   );
 }
 
@@ -267,4 +320,6 @@ const styles = StyleSheet.create({
   },
   nextFooter: { flexDirection: 'row', alignItems: 'center', gap: 2, marginTop: 4 },
   partyStats: { width: 72, gap: 4, alignItems: 'stretch' },
+  tokenRow: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44 },
+  pips: { flexDirection: 'row', gap: 4, minWidth: 40, justifyContent: 'center' },
 });

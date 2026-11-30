@@ -14,7 +14,13 @@ import { useStore } from '@/lib/store';
 
 /** On web, a second window (on the TV) follows changes made in the first. */
 function useCrossWindowSync() {
-  useEffect(() => onExternalChange(() => void useStore.persist.rehydrate()), []);
+  useEffect(
+    () =>
+      onExternalChange((name) => {
+        if (name === 'adventurers-codex') void useStore.persist.rehydrate();
+      }),
+    [],
+  );
 }
 
 export default function TableScreen() {
@@ -25,9 +31,10 @@ export default function TableScreen() {
   const { width, height } = useWindowDimensions();
   const isDm = useIsDm();
   const campaign = useCampaign();
-  const tableId = useStore((s) => s.tableEntityId);
+  const show = useStore((s) => s.tableShow);
   const showOnTable = useStore((s) => s.showOnTable);
-  const entity = useEntity(tableId ?? undefined);
+  const entity = useEntity(show?.kind === 'entity' ? show.id : undefined);
+  const passage = show?.kind === 'text' ? show : null;
   const [controls, setControls] = useState(true);
   const [picker, setPicker] = useState(false);
 
@@ -73,6 +80,13 @@ export default function TableScreen() {
                 ) : null}
               </View>
             </>
+          ) : passage ? (
+            <View style={[styles.words, { maxWidth: 900, width: '100%' }]}>
+              {passage.title ? (
+                <T style={[styles.summary, { fontSize: wide ? 24 : 18, lineHeight: wide ? 30 : 24 }]}>{passage.title}</T>
+              ) : null}
+              <RichText text={passage.text} forPlayers interactive={false} large />
+            </View>
           ) : (
             <View style={styles.words}>
               <T style={[styles.name, { fontSize: wide ? 72 : 46, lineHeight: wide ? 78 : 52, textAlign: 'center' }]}>
@@ -88,7 +102,7 @@ export default function TableScreen() {
           <Button label="Close" icon="close" compact onPress={close} />
           <View style={{ flex: 1 }} />
           {isDm ? <Button label="Choose" icon="bookshelf" compact onPress={() => setPicker(true)} /> : null}
-          {entity ? <Button label="Clear" compact onPress={() => showOnTable(null)} /> : null}
+          {show ? <Button label="Clear" compact onPress={() => showOnTable(null)} /> : null}
           {Platform.OS === 'web' ? (
             <Button
               label="New window"

@@ -11,6 +11,8 @@ import { Button, Chip, Empty, Field, Icon, IconButton, Input, SectionHeader, Scr
 import { color, font, gutter, radius, size } from '@/components/theme';
 import { confirm } from '@/lib/confirm';
 import { rollInitiative } from '@/lib/dice';
+import { encounterVerdict, formatCR, formatNumber, lazyBenchmark, parseCR } from '@/lib/forge';
+import { field } from '@/lib/templates';
 import { useCampaignEntities, useSecrets } from '@/lib/hooks';
 import { useStore, type NewCombatant } from '@/lib/store';
 import type { Entity, EntityType, Session } from '@/lib/types';
@@ -23,7 +25,107 @@ const toCombatant = (e: Entity): NewCombatant => ({
   ac: e.stats?.ac ?? 10,
   entityId: e.id,
   isPc: e.type === 'pc',
+  cr: parseCR(field(e.fields, 'Challenge')) ?? undefined,
 });
+
+const levelOf = (pc: Entity) => Number(field(pc.fields, 'Level')) || 0;
+
+/** Step 1 at a glance: who's coming, their passives, and their tokens. */
+function PartyTable({ session, party, onAttendance }: { session: Session; party: Entity[]; onAttendance: (ids: string[]) => void }) {
+  const attending = session.attendance ?? party.map((p) => p.id);
+  const cols: [string, string][] = [
+    ['Passive Perception', 'Perc.'],
+    ['Passive Investigation', 'Inv.'],
+    ['Passive Insight', 'Ins.'],
+  ];
+  return (
+    <View style={styles.partyTable}>
+      <View style={[styles.partyRow, styles.partyHead]}>
+        <T v="caption" style={{ flex: 1 }}>
+          At the table
+        </T>
+        {cols.map(([, short]) => (
+          <T key={short} v="caption" style={styles.partyNum}>
+            {short}
+          </T>
+        ))}
+      </View>
+      {party.map((pc) => {
+        const on = attending.includes(pc.id);
+        return (
+          <Pressable
+            key={pc.id}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: on }}
+            accessibilityLabel={`${pc.title} attending`}
+            onPress={() => onAttendance(on ? attending.filter((x) => x !== pc.id) : [...attending, pc.id])}
+            style={[styles.partyRow, !on && { opacity: 0.45 }]}
+          >
+            <Icon name={on ? 'checkbox-marked' : 'checkbox-blank-outline'} size={20} tint={on ? color.verdigris : color.dim} />
+            <View style={{ flex: 1 }}>
+              <T numberOfLines={1}>{pc.title}</T>
+              <T v="caption" numberOfLines={1}>
+                {[field(pc.fields, 'Player'), levelOf(pc) ? `level ${levelOf(pc)}` : ''].filter(Boolean).join(', ')}
+              </T>
+            </View>
+            {cols.map(([key, short]) => (
+              <T key={short} style={styles.partyNum}>
+                {field(pc.fields, key) || '–'}
+              </T>
+            ))}
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** Step 7: Sly Flourish's lazy encounter benchmark for the planned fight. */
+function Benchmark({ session, party, monsters, onCounts }: {
+  session: Session;
+  party: Entity[];
+  monsters: Entity[];
+  onCounts: (counts: Record<string, number>) => void;
+}) {
+  const attending = party.filter((p) => (session.attendance ?? party.map((x) => x.id)).includes(p.id));
+  const levels = attending.map(levelOf);
+  const benchmark = lazyBenchmark(levels);
+  const counts = session.monsterCounts ?? {};
+  const rated = monsters.filter((m) => parseCR(field(m.fields, 'Challenge')) !== null);
+  const total = rated.reduce((sum, m) => sum + parseCR(field(m.fields, 'Challenge'))! * (counts[m.id] ?? 1), 0);
+  const verdict = encounterVerdict(total, benchmark);
+  const missingLevels = attending.length > 0 && levels.some((l) => !l);
+
+  return (
+    <View style={styles.benchmark}>
+      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
+        <T v="caption" style={{ flex: 1 }}>
+          Lazy encounter benchmark ({attending.length} {attending.length === 1 ? 'PC' : 'PCs'})
+        </T>
+        <T v="title">{formatNumber(benchmark)}</T>
+      </View>
+      {missingLevels ? <T v="caption" tint={color.hpLow}>Some characters have no level set, so the benchmark is low.</T> : null}
+      {rated.map((m) => (
+        <View key={m.id} style={styles.countRow}>
+          <T style={{ flex: 1 }} numberOfLines={1}>
+            {m.title} <T v="caption">CR {formatCR(parseCR(field(m.fields, 'Challenge'))!)}</T>
+          </T>
+          <IconButton icon="minus" label={`One fewer ${m.title}`} size={18} onPress={() => onCounts({ ...counts, [m.id]: Math.max(0, (counts[m.id] ?? 1) - 1) })} />
+          <T style={{ minWidth: 28, textAlign: 'center', fontFamily: font.medium }}>×{counts[m.id] ?? 1}</T>
+          <IconButton icon="plus" label={`One more ${m.title}`} size={18} onPress={() => onCounts({ ...counts, [m.id]: (counts[m.id] ?? 1) + 1 })} />
+        </View>
+      ))}
+      {monsters.length > rated.length ? (
+        <T v="caption">Monsters without a Challenge rating aren’t counted. Set one in their article.</T>
+      ) : null}
+      {verdict !== 'none' ? (
+        <T v="small" tint={verdict === 'deadly' ? color.waxText : color.verdigris} style={{ fontFamily: font.medium }}>
+          Total CR {formatNumber(total)}: {verdict === 'deadly' ? 'may be deadly' : 'within the benchmark'}.
+        </T>
+      ) : null}
+    </View>
+  );
+}
 
 function LinkedEntities({
   ids,
@@ -44,6 +146,7 @@ function LinkedEntities({
   const all = useCampaignEntities();
   const [open, setOpen] = useState(false);
   const linked = ids.map((id) => all.find((e) => e.id === id)).filter((e): e is Entity => !!e);
+  const current = all.filter((e) => e.current && types.includes(e.type) && !ids.includes(e.id));
 
   return (
     <View>
@@ -75,13 +178,18 @@ function LinkedEntities({
           />
         </View>
       ))}
-      <Button
-        label="Choose"
-        icon="plus"
-        compact
-        style={{ alignSelf: 'flex-start', marginTop: 4 }}
-        onPress={() => setOpen(true)}
-      />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+        <Button label="Choose" icon="plus" compact onPress={() => setOpen(true)} />
+        {current.length ? (
+          <Button
+            label={`Add current (${current.length})`}
+            icon="pin"
+            compact
+            accessibilityLabel={`Add current: ${current.map((e) => e.title).join(', ')}`}
+            onPress={() => onChange([...ids, ...current.map((e) => e.id)])}
+          />
+        ) : null}
+      </View>
       <EntityPicker
         visible={open}
         multiple
@@ -215,6 +323,7 @@ export default function SessionScreen() {
       </View>
 
       <SectionHeader number={1} title="Review the characters" />
+      {party.length ? <PartyTable session={session} party={party} onAttendance={(attendance) => patch({ attendance })} /> : null}
       {party.length === 0 ? (
         <T muted italic>
           Add player characters in the wiki to plan around them.
@@ -310,7 +419,7 @@ export default function SessionScreen() {
       <SectionHeader number={6} title="Outline important NPCs" />
       <LinkedEntities
         ids={session.npcIds}
-        types={['npc', 'faction']}
+        types={['npc', 'villain', 'faction']}
         pickerTitle="NPCs for this session"
         emptyText="Who might the players meet?"
         onChange={(npcIds) => patch({ npcIds })}
@@ -333,6 +442,9 @@ export default function SessionScreen() {
           />
         )}
       />
+      {party.length ? (
+        <Benchmark session={session} party={party} monsters={monsters} onCounts={(monsterCounts) => patch({ monsterCounts })} />
+      ) : null}
       <View style={{ marginTop: 10 }}>
         <EditableText
           value={session.encounterNotes}
@@ -347,7 +459,15 @@ export default function SessionScreen() {
         variant="outline"
         style={{ alignSelf: 'flex-start', marginTop: 8 }}
         onPress={() => {
-          addCombatants([...party, ...monsters].map(toCombatant));
+          const attending = party.filter((p) => (session.attendance ?? party.map((x) => x.id)).includes(p.id));
+          const counts = session.monsterCounts ?? {};
+          const foes = monsters.flatMap((m) =>
+            Array.from({ length: counts[m.id] ?? 1 }, (_, i) => {
+              const c = toCombatant(m);
+              return (counts[m.id] ?? 1) > 1 ? { ...c, name: `${m.title} ${i + 1}`, isPc: false } : c;
+            }),
+          );
+          addCombatants([...attending.map(toCombatant), ...foes]);
           router.navigate('/combat');
         }}
       />
@@ -357,6 +477,17 @@ export default function SessionScreen() {
         items={session.rewards}
         onChange={(rewards) => patch({ rewards })}
         placeholder="Add a reward, e.g. [[Everburning Lantern]]"
+      />
+
+      <SectionHeader title="GM notes" />
+      <T v="caption" style={{ marginBottom: 6 }}>
+        Scene guidance, rulings, handouts. Lines starting with &gt; become read-aloud boxes you can show on the table.
+      </T>
+      <EditableText
+        value={session.gmNotes ?? ''}
+        placeholder="Full case notes, if you want them alongside the eight steps"
+        minHeight={200}
+        onSave={(gmNotes) => patch({ gmNotes })}
       />
 
       <SectionHeader title="Recap" />
@@ -398,6 +529,21 @@ const styles = StyleSheet.create({
   metaRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' },
   status: { flexDirection: 'row', gap: 8, paddingTop: 24 },
   pcBlock: { marginBottom: 12, gap: 4 },
+  partyTable: { borderWidth: 1, borderColor: color.rule, borderRadius: radius.m, marginBottom: 14, overflow: 'hidden' },
+  partyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    minHeight: 52,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: color.rule,
+  },
+  partyHead: { backgroundColor: color.vellum, minHeight: 36 },
+  partyNum: { width: 42, textAlign: 'center' },
+  benchmark: { backgroundColor: color.vellum, borderRadius: radius.m, padding: 14, gap: 6, marginTop: 10 },
+  countRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   pcHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   secretRow: {
     flexDirection: 'row',

@@ -62,3 +62,11 @@ export function useSessions() {
 export function useSecrets() {
   return useStore(useShallow((s) => s.secrets.filter((x) => x.campaignId === s.activeCampaignId)));
 }
+
+export function useIdeas() {
+  return useStore(useShallow((s) => s.ideas.filter((x) => x.campaignId === s.activeCampaignId)));
+}
+
+export function useTables() {
+  return useStore(useShallow((s) => s.tables.filter((x) => x.campaignId === s.activeCampaignId)));
+}

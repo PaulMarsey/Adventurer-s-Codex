@@ -1,16 +1,18 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
+import { CheckList } from '@/components/CheckList';
 import { EntityPicker } from '@/components/EntityPicker';
 import { Portrait } from '@/components/Portrait';
 import { Button, Chip, Field, IconButton, Input, SectionHeader, Screen, T } from '@/components/ui';
 import { color, radius } from '@/components/theme';
 import { confirm } from '@/lib/confirm';
+import { FORGE, forgeFor, formatCR, parseCR } from '@/lib/forge';
 import { useCampaign, useEntity, useIsDm, useSystem } from '@/lib/hooks';
 import { pickPortrait } from '@/lib/images';
 import { useStore } from '@/lib/store';
 import { defaultAbilities, ENTITY_TYPES, typeInfo } from '@/lib/templates';
-import type { CombatStats, EntityType, KeyValue, Visibility } from '@/lib/types';
+import type { CheckItem, CombatStats, EntityType, KeyValue, Visibility } from '@/lib/types';
 
 interface Draft {
   type: EntityType;
@@ -23,6 +25,62 @@ interface Draft {
   tags: string;
   visibility: Visibility;
   portrait?: string;
+  steps: CheckItem[];
+}
+
+const QUICK_CRS = ['1/8', '1/4', '1/2', '1', '2', '3', '4', '5', '6', '8', '10', '12'];
+
+/** Fill a monster's numbers from Forge of Foes for the chosen CR. */
+function ForgePicker({ draft, onApply }: { draft: Draft; onApply: (patch: Partial<Draft>) => void }) {
+  const current = parseCR(draft.fields.find((f) => f.key === 'Challenge')?.value);
+  const [custom, setCustom] = useState('');
+  const apply = (cr: number) => {
+    const f = forgeFor(cr);
+    const set = (fields: KeyValue[], key: string, value: string) =>
+      fields.some((x) => x.key === key) ? fields.map((x) => (x.key === key ? { ...x, value } : x)) : [...fields, { key, value }];
+    let fields = set(draft.fields, 'Challenge', f.label);
+    fields = set(fields, 'Attack bonus', `+${f.attackBonus}`);
+    fields = set(fields, 'Attacks', `${f.attacks} × ${f.damage} damage`);
+    onApply({ fields, stats: { ...(draft.stats ?? { initBonus: 0, hp: 0, maxHp: 0, ac: 10 }), hp: f.hp, maxHp: f.hp, ac: f.ac } });
+  };
+  return (
+    <View style={{ gap: 8, marginBottom: 12 }}>
+      <T v="caption">Quick stats from Forge of Foes: pick a challenge rating</T>
+      <View style={styles.types}>
+        {QUICK_CRS.map((label) => (
+          <Chip key={label} label={`CR ${label}`} active={current === parseCR(label)} onPress={() => apply(parseCR(label)!)} />
+        ))}
+      </View>
+      <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+        <Input
+          value={custom}
+          onChangeText={setCustom}
+          placeholder="Other CR, up to 30"
+          keyboardType="numbers-and-punctuation"
+          accessibilityLabel="Other challenge rating"
+          style={{ flex: 1 }}
+        />
+        <Button
+          label="Apply"
+          compact
+          variant="outline"
+          disabled={parseCR(custom) === null}
+          onPress={() => {
+            const cr = parseCR(custom);
+            if (cr !== null) apply(Math.min(cr, FORGE[FORGE.length - 1].cr));
+            setCustom('');
+          }}
+        />
+      </View>
+      {current !== null ? (
+        <T v="caption">
+          CR {formatCR(current)}: AC {forgeFor(current).ac}, {forgeFor(current).hp} HP, +{forgeFor(current).attackBonus} to hit,{' '}
+          {forgeFor(current).attacks} attacks of {forgeFor(current).damage} damage. Add a special feature or two to make it
+          memorable.
+        </T>
+      ) : null}
+    </View>
+  );
 }
 
 function KeyValueEditor({
@@ -123,6 +181,7 @@ export default function EditEntityScreen() {
         tags: existing.tags.join(', '),
         visibility: existing.visibility,
         portrait: existing.portrait,
+        steps: existing.steps ?? [],
       };
     }
     const type = (ENTITY_TYPES.some((t) => t.type === params.type) ? params.type : 'npc') as EntityType;
@@ -137,6 +196,7 @@ export default function EditEntityScreen() {
       stats: info.hasStats ? { hp: 10, maxHp: 10, ac: 10, initBonus: 0 } : undefined,
       tags: '',
       visibility: isDm ? info.defaultVisibility : 'players',
+      steps: [],
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -181,6 +241,7 @@ export default function EditEntityScreen() {
         .filter(Boolean),
       visibility: draft.visibility,
       portrait: draft.portrait,
+      steps: draft.type === 'villain' ? draft.steps : undefined,
     };
     if (isNew) {
       const id = createEntity(draft.type, patch);
@@ -277,6 +338,7 @@ export default function EditEntityScreen() {
       {info.hasStats && draft.stats ? (
         <>
           <SectionHeader title="Combat" />
+          {draft.type === 'monster' ? <ForgePicker draft={draft} onApply={set} /> : null}
           <View style={styles.statRow}>
             <NumberField label="HP" value={draft.stats.hp} onChange={(hp) => set({ stats: { ...draft.stats!, hp } })} />
             <NumberField
@@ -304,6 +366,16 @@ export default function EditEntityScreen() {
             addLabel="Add ability"
             compactKeys
           />
+        </>
+      ) : null}
+
+      {draft.type === 'villain' ? (
+        <>
+          <SectionHeader title="Steps toward the goal" />
+          <T v="caption" style={{ marginBottom: 6 }}>
+            Sly Flourish suggests three sub-goals that take the villain to their major goal. Tick them off as the story moves.
+          </T>
+          <CheckList items={draft.steps} onChange={(steps) => set({ steps })} placeholder="Add a step toward the goal" />
         </>
       ) : null}
 

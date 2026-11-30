@@ -17,7 +17,19 @@ export const ENTITY_TYPES: EntityTypeInfo[] = [
     label: 'Player character',
     plural: 'Party',
     icon: 'shield-account',
-    fields: ['Player', 'Ancestry', 'Class', 'Level'],
+    fields: [
+      'Player',
+      'Ancestry',
+      'Class',
+      'Level',
+      'Passive Perception',
+      'Passive Investigation',
+      'Passive Insight',
+      'Trained skills',
+      'Languages',
+      'Background',
+      'Character sheet',
+    ],
     hasStats: true,
     defaultVisibility: 'players',
   },
@@ -40,6 +52,15 @@ export const ENTITY_TYPES: EntityTypeInfo[] = [
     defaultVisibility: 'dm',
   },
   {
+    type: 'villain',
+    label: 'Villain',
+    plural: 'Villains',
+    icon: 'chess-king',
+    fields: ['Believes', 'Does', 'Campaign role', 'Major goal'],
+    hasStats: false,
+    defaultVisibility: 'dm',
+  },
+  {
     type: 'faction',
     label: 'Faction',
     plural: 'Factions',
@@ -53,7 +74,7 @@ export const ENTITY_TYPES: EntityTypeInfo[] = [
     label: 'Item',
     plural: 'Items',
     icon: 'treasure-chest',
-    fields: ['Rarity', 'Held by'],
+    fields: ['Rule', 'Safe handling', 'Status', 'Custodian', 'Rarity'],
     hasStats: false,
     defaultVisibility: 'dm',
   },
@@ -76,6 +97,12 @@ export const ENTITY_TYPES: EntityTypeInfo[] = [
     defaultVisibility: 'dm',
   },
 ];
+
+/** Vault catalogue statuses for curios. */
+export const CURIO_STATUSES = ['Contained', 'On loan', 'At large', 'Destroyed'] as const;
+
+export const field = (fields: { key: string; value: string }[], key: string): string =>
+  fields.find((f) => f.key.toLowerCase() === key.toLowerCase())?.value.trim() ?? '';
 
 export const typeInfo = (type: EntityType): EntityTypeInfo =>
   ENTITY_TYPES.find((t) => t.type === type) ?? ENTITY_TYPES[ENTITY_TYPES.length - 1];

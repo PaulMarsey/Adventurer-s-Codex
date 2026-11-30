@@ -6,6 +6,7 @@ import { appStorage } from './storage';
 import { defaultAbilities, typeInfo } from './templates';
 import type {
   Campaign,
+  CaseIdea,
   Combatant,
   DiceRoll,
   Encounter,
@@ -13,8 +14,11 @@ import type {
   EntityType,
   GameSystem,
   Mode,
+  RandomTable,
   Secret,
   Session,
+  TableEntry,
+  TableShow,
 } from './types';
 
 const EMPTY_ENCOUNTER: Encounter = { combatants: [], round: 1, turn: 0 };
@@ -27,7 +31,11 @@ export interface NewCombatant {
   ac: number;
   entityId?: string;
   isPc: boolean;
+  cr?: number;
 }
+
+type ImportData = Pick<State, 'campaigns' | 'entities' | 'sessions' | 'secrets'> &
+  Partial<Pick<State, 'ideas' | 'tables'>>;
 
 interface State {
   campaigns: Campaign[];
@@ -35,15 +43,17 @@ interface State {
   entities: Entity[];
   sessions: Session[];
   secrets: Secret[];
+  ideas: CaseIdea[];
+  tables: RandomTable[];
   encounters: Record<string, Encounter>;
   rolls: DiceRoll[];
   mode: Mode;
-  tableEntityId: string | null;
+  tableShow: TableShow | null;
   seeded: boolean;
 
   setMode: (mode: Mode) => void;
   markSeeded: () => void;
-  importData: (data: Pick<State, 'campaigns' | 'entities' | 'sessions' | 'secrets'>) => void;
+  importData: (data: ImportData) => void;
   /** Add campaigns from a backup, replacing any with the same id. */
   restoreBackup: (backup: Backup) => void;
 
@@ -56,6 +66,20 @@ interface State {
   updateEntity: (id: string, patch: Partial<Entity>) => void;
   deleteEntity: (id: string) => void;
   adjustEntityHp: (id: string, delta: number) => void;
+  toggleCurrent: (id: string) => void;
+  setTokens: (id: string, tokens: number) => void;
+  /** Start of a job: every PC goes back to the starting number of tokens. */
+  resetTokens: () => void;
+
+  createIdea: (patch?: Partial<CaseIdea>) => string;
+  updateIdea: (id: string, patch: Partial<CaseIdea>) => void;
+  deleteIdea: (id: string) => void;
+  /** Turn a casebook idea into a new session prep. Returns the session id. */
+  prepIdea: (id: string) => string;
+
+  createTable: (title: string, die: number, entries: TableEntry[]) => string;
+  updateTable: (id: string, patch: Partial<RandomTable>) => void;
+  deleteTable: (id: string) => void;
 
   createSession: () => string;
   updateSession: (id: string, patch: Partial<Session>) => void;
@@ -78,6 +102,7 @@ interface State {
   clearRolls: () => void;
 
   showOnTable: (entityId: string | null) => void;
+  showTextOnTable: (title: string, text: string) => void;
 }
 
 const byInitiative = (a: Combatant, b: Combatant) => b.initiative - a.initiative;
@@ -111,10 +136,12 @@ export const useStore = create<State>()(
         entities: [],
         sessions: [],
         secrets: [],
+        ideas: [],
+        tables: [],
         encounters: {},
         rolls: [],
         mode: 'dm',
-        tableEntityId: null,
+        tableShow: null,
         seeded: false,
 
         setMode: (mode) => set({ mode }),
@@ -125,6 +152,8 @@ export const useStore = create<State>()(
             entities: [...s.entities, ...data.entities],
             sessions: [...s.sessions, ...data.sessions],
             secrets: [...s.secrets, ...data.secrets],
+            ideas: [...s.ideas, ...(data.ideas ?? [])],
+            tables: [...s.tables, ...(data.tables ?? [])],
             activeCampaignId: s.activeCampaignId ?? data.campaigns[0]?.id ?? null,
           })),
 
@@ -138,12 +167,14 @@ export const useStore = create<State>()(
               entities: merged.entities,
               sessions: merged.sessions,
               secrets: merged.secrets,
+              ideas: merged.ideas,
+              tables: merged.tables,
               encounters,
               activeCampaignId:
                 s.activeCampaignId && merged.campaigns.some((c) => c.id === s.activeCampaignId)
                   ? s.activeCampaignId
                   : backup.campaigns[0]?.id ?? null,
-              tableEntityId: null,
+              tableShow: null,
             };
           }),
 
@@ -166,12 +197,14 @@ export const useStore = create<State>()(
               entities: s.entities.filter((e) => e.campaignId !== id),
               sessions: s.sessions.filter((x) => x.campaignId !== id),
               secrets: s.secrets.filter((x) => x.campaignId !== id),
+              ideas: s.ideas.filter((x) => x.campaignId !== id),
+              tables: s.tables.filter((x) => x.campaignId !== id),
               encounters,
               activeCampaignId: s.activeCampaignId === id ? campaigns[0]?.id ?? null : s.activeCampaignId,
-              tableEntityId: null,
+              tableShow: null,
             };
           }),
-        setActiveCampaign: (id) => set({ activeCampaignId: id, tableEntityId: null }),
+        setActiveCampaign: (id) => set({ activeCampaignId: id, tableShow: null }),
 
         createEntity: (type, patch = {}) => {
           const cid = active();
@@ -215,7 +248,7 @@ export const useStore = create<State>()(
                 monsterIds: x.monsterIds.filter((i) => i !== id),
               };
             }),
-            tableEntityId: s.tableEntityId === id ? null : s.tableEntityId,
+            tableShow: s.tableShow?.kind === 'entity' && s.tableShow.id === id ? null : s.tableShow,
           })),
         adjustEntityHp: (id, delta) =>
           set((s) => ({
@@ -230,6 +263,69 @@ export const useStore = create<State>()(
             ),
           })),
 
+        toggleCurrent: (id) =>
+          set((s) => ({ entities: s.entities.map((e) => (e.id === id ? { ...e, current: !e.current } : e)) })),
+        setTokens: (id, tokens) => {
+          const rule = get().campaigns.find((c) => c.id === active())?.tokens;
+          const max = rule?.max ?? 99;
+          set((s) => ({
+            entities: s.entities.map((e) => (e.id === id ? { ...e, tokens: Math.max(0, Math.min(max, tokens)) } : e)),
+          }));
+        },
+        resetTokens: () => {
+          const cid = active();
+          const rule = get().campaigns.find((c) => c.id === cid)?.tokens;
+          if (!rule) return;
+          set((s) => ({
+            entities: s.entities.map((e) => (e.campaignId === cid && e.type === 'pc' ? { ...e, tokens: rule.start } : e)),
+          }));
+        },
+
+        createIdea: (patch = {}) => {
+          const id = newId();
+          const idea: CaseIdea = {
+            id,
+            campaignId: active() ?? '',
+            title: '',
+            hook: '',
+            truth: '',
+            thread: '',
+            status: 'open',
+            createdAt: Date.now(),
+            ...patch,
+          };
+          set((s) => ({ ideas: [...s.ideas, idea] }));
+          return id;
+        },
+        updateIdea: (id, patch) => set((s) => ({ ideas: s.ideas.map((x) => (x.id === id ? { ...x, ...patch } : x)) })),
+        deleteIdea: (id) => set((s) => ({ ideas: s.ideas.filter((x) => x.id !== id) })),
+        prepIdea: (id) => {
+          const idea = get().ideas.find((x) => x.id === id);
+          const sessionId = get().createSession();
+          if (idea) {
+            const notes = [
+              idea.hook ? `**Hook:** ${idea.hook}` : '',
+              idea.truth ? `:::secret\n**Hidden truth:** ${idea.truth}\n:::` : '',
+              idea.thread ? `**Campaign thread:** ${idea.thread}` : '',
+            ]
+              .filter(Boolean)
+              .join('\n\n');
+            get().updateSession(sessionId, { title: idea.title, gmNotes: notes, ideaId: id });
+            get().updateIdea(id, { status: 'used', sessionId });
+          }
+          return sessionId;
+        },
+
+        createTable: (title, die, entries) => {
+          const id = newId();
+          set((s) => ({
+            tables: [...s.tables, { id, campaignId: active() ?? '', title, die, entries, createdAt: Date.now() }],
+          }));
+          return id;
+        },
+        updateTable: (id, patch) => set((s) => ({ tables: s.tables.map((x) => (x.id === id ? { ...x, ...patch } : x)) })),
+        deleteTable: (id) => set((s) => ({ tables: s.tables.filter((x) => x.id !== id) })),
+
         createSession: () => {
           const cid = active() ?? '';
           const existing = get().sessions.filter((x) => x.campaignId === cid);
@@ -239,6 +335,9 @@ export const useStore = create<State>()(
             .secrets.filter((x) => x.campaignId === cid && !x.revealed)
             .slice(0, 10)
             .map((x) => x.id);
+          // Entries tagged "Current" drop straight into the new prep.
+          const current = get().entities.filter((e) => e.campaignId === cid && e.current);
+          const ofType = (...types: EntityType[]) => current.filter((e) => types.includes(e.type)).map((e) => e.id);
           const id = newId();
           const session: Session = {
             id,
@@ -251,9 +350,9 @@ export const useStore = create<State>()(
             strongStart: '',
             scenes: [],
             secretIds: carried,
-            locationIds: [],
-            npcIds: [],
-            monsterIds: [],
+            locationIds: ofType('location'),
+            npcIds: ofType('npc', 'villain', 'faction'),
+            monsterIds: ofType('monster'),
             encounterNotes: '',
             rewards: [],
             recap: '',
@@ -358,13 +457,25 @@ export const useStore = create<State>()(
           set((s) => ({ rolls: [{ ...roll, id: newId(), at: Date.now() }, ...s.rolls].slice(0, 40) })),
         clearRolls: () => set({ rolls: [] }),
 
-        showOnTable: (entityId) => set({ tableEntityId: entityId }),
+        showOnTable: (entityId) => set({ tableShow: entityId ? { kind: 'entity', id: entityId } : null }),
+        showTextOnTable: (title, text) => set({ tableShow: { kind: 'text', title, text } }),
       };
     },
     {
       name: 'adventurers-codex',
-      version: 1,
+      version: 2,
       storage: createJSONStorage(() => appStorage),
+      migrate: (persisted, version) => {
+        const state = (persisted ?? {}) as Record<string, unknown>;
+        if (version < 2) {
+          const id = state.tableEntityId as string | null | undefined;
+          state.tableShow = id ? { kind: 'entity', id } : null;
+          delete state.tableEntityId;
+          state.ideas = state.ideas ?? [];
+          state.tables = state.tables ?? [];
+        }
+        return state as unknown as State;
+      },
     },
   ),
 );

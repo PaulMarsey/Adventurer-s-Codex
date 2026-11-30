@@ -10,9 +10,9 @@ import type { StateStorage } from 'zustand/middleware';
 const db = typeof indexedDB === 'undefined' ? null : createStore('adventurers-codex', 'state');
 const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('adventurers-codex');
 
-// The last value this window read or wrote. Skipping identical writes stops
-// two windows from endlessly re-saving each other's changes.
-let last: string | null = null;
+// The last value this window read or wrote for each key. Skipping identical
+// writes stops two windows from endlessly re-saving each other's changes.
+const last = new Map<string, string | null>();
 let askedToPersist = false;
 
 function local(): Storage | null {
@@ -38,7 +38,11 @@ function persistIfInstalled() {
 
 export const appStorage: StateStorage = {
   async getItem(name) {
-    if (!db) return (last = local()?.getItem(name) ?? null);
+    if (!db) {
+      const v = local()?.getItem(name) ?? null;
+      last.set(name, v);
+      return v;
+    }
     let value = (await get<string>(name, db)) ?? null;
     if (value === null) {
       // Earlier versions saved to localStorage. Move that data across once.
@@ -49,13 +53,13 @@ export const appStorage: StateStorage = {
         value = legacy;
       }
     }
-    last = value;
+    last.set(name, value);
     return value;
   },
 
   async setItem(name, value) {
-    if (value === last) return;
-    last = value;
+    if (last.has(name) && value === last.get(name)) return;
+    last.set(name, value);
     if (db) await set(name, value, db);
     else local()?.setItem(name, value);
     persistIfInstalled();
@@ -63,16 +67,17 @@ export const appStorage: StateStorage = {
   },
 
   async removeItem(name) {
-    last = null;
+    last.set(name, null);
     if (db) await del(name, db);
     local()?.removeItem(name);
     channel?.postMessage(name);
   },
 };
 
-export function onExternalChange(listener: () => void): () => void {
+/** Another window saved a change to the given key. */
+export function onExternalChange(listener: (name: string) => void): () => void {
   if (!channel) return () => {};
-  const handler = () => listener();
+  const handler = (e: MessageEvent) => listener(String(e.data));
   channel.addEventListener('message', handler);
   return () => channel.removeEventListener('message', handler);
 }

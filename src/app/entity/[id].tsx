@@ -1,6 +1,7 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo } from 'react';
 import { Image, Pressable, StyleSheet, View } from 'react-native';
+import { CheckList } from '@/components/CheckList';
 import { InlineText, RichText } from '@/components/RichText';
 import { Button, Empty, HpBar, Icon, IconButton, Row, SectionHeader, Screen, T } from '@/components/ui';
 import { color, font, radius } from '@/components/theme';
@@ -8,7 +9,7 @@ import { rollInitiative, signed } from '@/lib/dice';
 import { useCampaignEntities, useEntity, useIsDm, useSessions, useSystem } from '@/lib/hooks';
 import { mentions } from '@/lib/richtext';
 import { useStore } from '@/lib/store';
-import { abilityModifier, typeInfo } from '@/lib/templates';
+import { abilityModifier, field, typeInfo } from '@/lib/templates';
 import type { Session } from '@/lib/types';
 
 function sessionText(s: Session) {
@@ -34,6 +35,7 @@ export default function EntityScreen() {
   const adjustHp = useStore((s) => s.adjustEntityHp);
   const showOnTable = useStore((s) => s.showOnTable);
   const addCombatants = useStore((s) => s.addCombatants);
+  const toggleCurrent = useStore((s) => s.toggleCurrent);
 
   const backlinks = useMemo(() => {
     if (!entity?.title) return { entities: [], sessions: [] };
@@ -59,7 +61,10 @@ export default function EntityScreen() {
   }
 
   const info = typeInfo(entity.type);
-  const fields = entity.fields.filter((f) => f.value.trim());
+  const fields = entity.fields.filter((f) => f.value.trim() && !(entity.type === 'villain' && f.key === 'Major goal'));
+  const goal = entity.type === 'villain' ? field(entity.fields, 'Major goal') : '';
+  const steps = entity.steps ?? [];
+  const stepsDone = steps.filter((x) => x.done).length;
   const abilities = entity.abilities.filter((a) => a.value.trim());
   const canEdit = isDm || entity.type === 'pc';
 
@@ -130,7 +135,31 @@ export default function EntityScreen() {
         </Pressable>
       ) : null}
 
+      {isDm ? (
+        <Pressable
+          accessibilityRole="switch"
+          accessibilityState={{ checked: !!entity.current }}
+          accessibilityLabel="Current: add to new session prep automatically"
+          onPress={() => toggleCurrent(entity.id)}
+          style={[styles.current, entity.current && styles.currentOn]}
+        >
+          <Icon name={entity.current ? 'pin' : 'pin-outline'} size={16} tint={entity.current ? color.ink : color.ash} />
+          <T v="small" tint={entity.current ? color.ink : color.ash}>
+            {entity.current ? 'Current: added to new session prep' : 'Mark as current'}
+          </T>
+        </Pressable>
+      ) : null}
+
       <View style={styles.actions}>
+        {isDm && entity.type === 'location' ? (
+          <Button
+            label="Describe this place"
+            icon="auto-fix"
+            variant="primary"
+            compact
+            onPress={() => router.push(`/describe/${entity.id}`)}
+          />
+        ) : null}
         <Button
           label="Show on table"
           icon="television"
@@ -220,6 +249,29 @@ export default function EntityScreen() {
         </View>
       ) : null}
 
+      {entity.type === 'villain' && (goal || steps.length || isDm) ? (
+        <View style={styles.front}>
+          <T v="caption">Major goal</T>
+          {goal ? <InlineText text={goal} style={{ fontFamily: font.display, fontSize: 19 }} /> : <T muted italic>No goal set yet.</T>}
+          <View style={styles.frontHead}>
+            <T v="caption" style={{ flex: 1 }}>
+              Steps toward it
+            </T>
+            {steps.length ? (
+              <T v="caption" tint={stepsDone === steps.length ? color.waxText : color.ash}>
+                {stepsDone} of {steps.length} done
+              </T>
+            ) : null}
+          </View>
+          <CheckList
+            items={steps}
+            editable={isDm}
+            onChange={(next) => updateEntity(entity.id, { steps: next })}
+            placeholder="Add a step toward the goal"
+          />
+        </View>
+      ) : null}
+
       {fields.length ? (
         <View style={styles.fields}>
           {fields.map((f) => (
@@ -235,7 +287,7 @@ export default function EntityScreen() {
 
       {entity.body.trim() ? (
         <View style={{ marginTop: 12 }}>
-          <RichText text={entity.body} />
+          <RichText text={entity.body} title={entity.title} />
         </View>
       ) : canEdit ? (
         <Pressable onPress={() => router.push(`/edit/${entity.id}`)} style={styles.emptyBody}>
@@ -296,6 +348,21 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12, marginBottom: 8 },
+  current: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderColor: color.rule,
+    borderRadius: radius.s,
+    paddingHorizontal: 12,
+    minHeight: 40,
+    alignSelf: 'flex-start',
+    marginTop: 8,
+  },
+  currentOn: { backgroundColor: color.hpLow, borderColor: color.hpLow },
+  front: { backgroundColor: color.vellum, borderRadius: radius.m, padding: 14, gap: 6, marginTop: 8 },
+  frontHead: { flexDirection: 'row', alignItems: 'center', marginTop: 8 },
   statBlock: { backgroundColor: color.vellum, borderRadius: radius.m, padding: 14, gap: 10, marginTop: 8 },
   statRow: { flexDirection: 'row' },
   stat: { flex: 1, gap: 2 },

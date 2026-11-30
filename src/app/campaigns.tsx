@@ -10,6 +10,55 @@ import { useStore } from '@/lib/store';
 import { SYSTEMS, systemInfo } from '@/lib/templates';
 import type { GameSystem } from '@/lib/types';
 
+/** House-rule tokens per player, like Sweep Tokens or Inspiration. */
+function TokenSettings({ campaignId }: { campaignId: string }) {
+  const campaign = useStore((s) => s.campaigns.find((c) => c.id === campaignId));
+  const updateCampaign = useStore((s) => s.updateCampaign);
+  const rule = campaign?.tokens;
+  const num = (v: string, fallback: number) => Math.max(0, Math.min(9, Number(v) || fallback));
+  return (
+    <View style={{ marginTop: 18, gap: 8 }}>
+      <T v="caption">Player tokens</T>
+      <View style={styles.systems}>
+        <Chip label="Off" active={!rule} onPress={() => updateCampaign(campaignId, { tokens: null })} />
+        <Chip
+          label="Sweep Tokens (start 1, max 2)"
+          active={rule?.name === 'Sweep Tokens'}
+          onPress={() => updateCampaign(campaignId, { tokens: { name: 'Sweep Tokens', start: 1, max: 2 } })}
+        />
+        <Chip
+          label="Inspiration (max 1)"
+          active={rule?.name === 'Inspiration'}
+          onPress={() => updateCampaign(campaignId, { tokens: { name: 'Inspiration', start: 0, max: 1 } })}
+        />
+      </View>
+      {rule ? (
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <View style={{ flex: 2 }}>
+            <Field label="Name" value={rule.name} onChangeText={(name) => updateCampaign(campaignId, { tokens: { ...rule, name } })} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Field
+              label="Start"
+              value={String(rule.start)}
+              keyboardType="number-pad"
+              onChangeText={(v) => updateCampaign(campaignId, { tokens: { ...rule, start: num(v, 0) } })}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Field
+              label="Maximum"
+              value={String(rule.max)}
+              keyboardType="number-pad"
+              onChangeText={(v) => updateCampaign(campaignId, { tokens: { ...rule, max: num(v, 1) } })}
+            />
+          </View>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 export default function CampaignsScreen() {
   const router = useRouter();
   const campaigns = useStore((s) => s.campaigns);
@@ -80,6 +129,7 @@ export default function CampaignsScreen() {
               />
             ))}
           </View>
+          <TokenSettings campaignId={active.id} />
           <Button
             label={`Delete ${active.name}`}
             icon="delete-outline"

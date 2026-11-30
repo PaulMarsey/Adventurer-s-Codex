@@ -7,6 +7,8 @@ import { Button, Chip, Empty, HpBar, Icon, Input, SectionHeader, Screen, T } fro
 import { color, font, radius } from '@/components/theme';
 import { confirm } from '@/lib/confirm';
 import { rollInitiative } from '@/lib/dice';
+import { encounterVerdict, forgeFor, formatCR, formatNumber, lazyBenchmark, parseCR } from '@/lib/forge';
+import { field } from '@/lib/templates';
 import { useCampaignEntities, useSystem } from '@/lib/hooks';
 import { useShallow } from 'zustand/react/shallow';
 import { encounterFor, useStore, type NewCombatant } from '@/lib/store';
@@ -20,6 +22,7 @@ const fromEntity = (e: Entity): NewCombatant => ({
   ac: e.stats?.ac ?? 10,
   entityId: e.id,
   isPc: e.type === 'pc',
+  cr: parseCR(field(e.fields, 'Challenge')) ?? undefined,
 });
 
 function nextCopyName(name: string, taken: string[]) {
@@ -92,6 +95,7 @@ function CombatantRow({ c, current, armour }: { c: Combatant; current: boolean; 
           </T>
           <T v="caption">
             {armour} {c.ac}
+            {c.cr !== undefined ? `, CR ${formatCR(c.cr)}` : ''}
           </T>
         </View>
       </Pressable>
@@ -186,6 +190,7 @@ function CustomForm({ onDone }: { onDone: () => void }) {
   const [bonus, setBonus] = useState('0');
   const [hp, setHp] = useState('10');
   const [ac, setAc] = useState('12');
+  const [cr, setCr] = useState<number | null>(null);
 
   const add = () => {
     const n = Math.max(1, Math.min(20, Number(count) || 1));
@@ -199,6 +204,7 @@ function CustomForm({ onDone }: { onDone: () => void }) {
         maxHp,
         ac: Number(ac) || 10,
         isPc: false,
+        cr: cr ?? undefined,
       })),
     );
     onDone();
@@ -214,6 +220,25 @@ function CustomForm({ onDone }: { onDone: () => void }) {
   return (
     <View style={styles.customForm}>
       <Input value={name} onChangeText={setName} placeholder="Name, e.g. Goblin" accessibilityLabel="Name" autoFocus />
+      <T v="caption">Quick stats from Forge of Foes</T>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+        {['1/8', '1/4', '1/2', '1', '2', '3', '4', '5'].map((label) => {
+          const value = parseCR(label)!;
+          return (
+            <Chip
+              key={label}
+              label={`CR ${label}`}
+              active={cr === value}
+              onPress={() => {
+                const f = forgeFor(value);
+                setCr(value);
+                setHp(String(f.hp));
+                setAc(String(f.ac));
+              }}
+            />
+          );
+        })}
+      </View>
       <View style={{ flexDirection: 'row', gap: 8 }}>
         {small('How many', count, setCount)}
         {small('Init bonus', bonus, setBonus)}
@@ -257,6 +282,14 @@ function Combat() {
   const partyOut = all.filter((e) => e.type === 'pc' && !inFight.has(e.id));
   const current = encounter.combatants[encounter.turn];
 
+  // Lazy encounter benchmark for the fight as it stands.
+  const pcLevels = encounter.combatants
+    .filter((c) => c.isPc && c.entityId)
+    .map((c) => Number(field(all.find((e) => e.id === c.entityId)?.fields ?? [], 'Level')) || 0);
+  const foeCR = encounter.combatants.filter((c) => !c.isPc && c.cr !== undefined).reduce((sum, c) => sum + (c.cr ?? 0), 0);
+  const benchmark = lazyBenchmark(pcLevels);
+  const verdict = encounterVerdict(foeCR, benchmark);
+
   return (
     <Screen>
       {encounter.combatants.length ? (
@@ -273,6 +306,12 @@ function Combat() {
       ) : (
         <Empty text="No one is fighting yet. Add the party and some foes; initiative is rolled for you and you can change it." />
       )}
+      {encounter.combatants.length > 0 && verdict !== 'none' ? (
+        <T v="caption" tint={verdict === 'deadly' ? color.waxText : color.ash} style={{ marginBottom: 10 }}>
+          Benchmark {formatNumber(benchmark)}, foes total CR {formatNumber(foeCR)}:{' '}
+          {verdict === 'deadly' ? 'may be deadly' : 'within the benchmark'}.
+        </T>
+      ) : null}
 
       {encounter.combatants.map((c, i) => (
         <CombatantRow key={c.id} c={c} current={i === encounter.turn} armour={system.armourLabel} />
