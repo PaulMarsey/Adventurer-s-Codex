@@ -29,8 +29,11 @@ export function EntityPicker({
   selected?: string[];
   multiple?: boolean;
   title: string;
-  /** Offer to create a new article with the search text. */
-  onCreate?: (title: string) => void;
+  /**
+   * Offer to create a new article with the search text. Return the new id to
+   * have it ticked in a multiple picker (or picked straight away in a single one).
+   */
+  onCreate?: (title: string) => string | void;
 }) {
   const insets = useSafeAreaInsets();
   const all = useVisibleEntities();
@@ -44,6 +47,22 @@ export function EntityPicker({
       .filter((e) => !q || e.title.toLowerCase().includes(q) || e.summary.toLowerCase().includes(q))
       .sort((a, b) => a.title.localeCompare(b.title));
   }, [all, types, query]);
+
+  const q = query.trim();
+  const exact = items.some((e) => e.title.trim().toLowerCase() === q.toLowerCase());
+  const create = () => {
+    if (!onCreate || !q) return;
+    const id = onCreate(q);
+    if (!id) return;
+    if (multiple) {
+      setPicked((p) => [...p, id]);
+      setQuery('');
+    } else onDone([id]);
+  };
+  const createButton =
+    onCreate && q && !exact ? (
+      <Button label={`Add “${q}” as new`} icon="plus" variant="outline" style={{ alignSelf: 'flex-start', marginVertical: 8 }} onPress={create} />
+    ) : null;
 
   const toggle = (e: Entity) => {
     if (!multiple) {
@@ -78,17 +97,11 @@ export function EntityPicker({
           keyExtractor={(e) => e.id}
           keyboardShouldPersistTaps="handled"
           style={{ marginTop: 8 }}
+          ListHeaderComponent={items.length && createButton ? createButton : undefined}
           ListEmptyComponent={
             <View style={{ paddingVertical: 20, gap: 10 }}>
               <T muted>No matching articles.</T>
-              {onCreate && query.trim() ? (
-                <Button
-                  label={`Create “${query.trim()}”`}
-                  icon="plus"
-                  variant="outline"
-                  onPress={() => onCreate(query.trim())}
-                />
-              ) : null}
+              {createButton}
             </View>
           }
           renderItem={({ item }) => {

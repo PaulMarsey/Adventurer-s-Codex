@@ -11,6 +11,7 @@ import { confirm } from '@/lib/confirm';
 import { useRoster } from '@/lib/hooks';
 import { sampleCampaign } from '@/lib/seed';
 import { useStore } from '@/lib/store';
+import { syncedAgo, useSync } from '@/lib/sync';
 import { SYSTEMS, systemInfo } from '@/lib/templates';
 import type { Campaign, GameSystem, RealmRole } from '@/lib/types';
 
@@ -125,6 +126,7 @@ export default function RealmsScreen() {
   return (
     <Screen>
       <T muted>Realms you run, realms you visit, and the characters who travel between them.</T>
+      <SyncRow />
 
       <SectionHeader title="Realms you run" />
       {run.length === 0 ? <T muted italic>None yet. Start one at the bottom of this page.</T> : null}
@@ -270,6 +272,33 @@ export default function RealmsScreen() {
         />
       ) : null}
     </Screen>
+  );
+}
+
+/** Whether this device keeps its realms in step with your others. */
+function SyncRow() {
+  const router = useRouter();
+  const { connected, status, lastSync, lastError } = useSync(
+    useShallow((s) => ({ connected: s.connected, status: s.status, lastSync: s.lastSync, lastError: s.lastError })),
+  );
+  const subtitle = !connected
+    ? 'Keep the same realms on your phone, tablet and laptop'
+    : status === 'syncing'
+      ? 'Syncing…'
+      : status === 'error'
+        ? lastError
+        : syncedAgo(lastSync);
+  return (
+    <View style={{ marginTop: 8 }}>
+      <Row
+        icon={!connected ? 'cloud-outline' : status === 'error' ? 'cloud-alert' : 'cloud-check-outline'}
+        iconTint={status === 'error' ? color.waxText : color.verdigris}
+        title={connected ? 'Synced between devices' : 'Sync between devices'}
+        subtitle={subtitle}
+        onPress={() => router.push('/sync')}
+        last
+      />
+    </View>
   );
 }
 

@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef } from 'react';
-import { Animated, Easing, StyleSheet, View } from 'react-native';
+import { Animated, Easing, Platform, StyleSheet, View } from 'react-native';
 import Svg, { Circle, ClipPath, Defs, Ellipse, G, Path, RadialGradient, Stop } from 'react-native-svg';
-import { nativeDriver, useReducedMotion } from './Ambient';
+import { cssLoop, nativeDriver, useReducedMotion } from './Ambient';
 import { color } from './theme';
 
 type Role = 'dm' | 'player';
@@ -82,6 +82,15 @@ function Glass({ size, role }: { size: number; role: Role }) {
 
 let orbCount = 0;
 
+// On the web the orb floats and turns with CSS, so it never re-renders React (see cssLoop).
+const webMotion =
+  Platform.OS === 'web'
+    ? StyleSheet.create({
+        bob: cssLoop({ '0%': { transform: 'translateY(-3%)' }, '100%': { transform: 'translateY(3%)' } }, 3600, { alternate: true }),
+        turn: cssLoop({ '0%': { transform: 'rotate(0deg)' }, '100%': { transform: 'rotate(360deg)' } }, 90_000, { linear: true }),
+      })
+    : null;
+
 /**
  * A galaxy held in glass, like the one on the shop shelf. It floats gently and
  * its arms turn slowly; with reduced motion it stays still.
@@ -94,7 +103,7 @@ export const GalaxyOrb = memo(function GalaxyOrb({ size = 120, role = 'dm', stil
   const moving = !still && !reduced;
 
   useEffect(() => {
-    if (!moving) return;
+    if (!moving || webMotion) return;
     const turn = Animated.loop(
       Animated.timing(spin, { toValue: 1, duration: 90_000, easing: Easing.linear, useNativeDriver: nativeDriver }),
     );
@@ -111,6 +120,22 @@ export const GalaxyOrb = memo(function GalaxyOrb({ size = 120, role = 'dm', stil
       bob.stop();
     };
   }, [moving, spin, float]);
+
+  if (webMotion) {
+    return (
+      <View
+        accessible={false}
+        importantForAccessibility="no-hide-descendants"
+        style={[{ width: size, height: size }, moving && webMotion.bob]}
+      >
+        <Sphere size={size} role={role} id={id} />
+        <View style={[{ width: size, height: size }, moving && webMotion.turn]}>
+          <Arms size={size} role={role} id={id} />
+        </View>
+        <Glass size={size} role={role} />
+      </View>
+    );
+  }
 
   const rotate = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
   const translateY = float.interpolate({ inputRange: [0, 1], outputRange: [-size * 0.03, size * 0.03] });

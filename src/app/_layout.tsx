@@ -15,6 +15,7 @@ import { color, font } from '@/components/theme';
 import { sampleCampaign } from '@/lib/seed';
 import { useStore } from '@/lib/store';
 import { PortalOverlay } from '@/components/Portal';
+import { SyncAgent } from '@/components/SyncAgent';
 
 // Pages opened from a link (or a reload) still get the tabs underneath, so Back works.
 export const unstable_settings = { initialRouteName: '(tabs)' };
@@ -98,8 +99,10 @@ export default function RootLayout() {
         <Stack.Screen name="catalogue" options={{ title: 'Vault catalogue' }} />
         <Stack.Screen name="settings" options={{ presentation: 'modal', title: 'AI helper' }} />
         <Stack.Screen name="describe/[id]" options={{ presentation: 'modal', title: 'Describe this place' }} />
+        <Stack.Screen name="sync" options={{ presentation: 'modal', title: 'Sync between devices' }} />
       </Stack>
       <PortalOverlay />
+      <SyncAgent />
       </View>
     </ThemeProvider>
   );

@@ -1,5 +1,5 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import type { ComponentProps, ReactNode } from 'react';
+import type { ComponentProps, ComponentRef, ReactNode, Ref } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -168,9 +168,10 @@ export function IconButton({
   );
 }
 
-export function Input({ style, multiline, ...rest }: TextInputProps) {
+export function Input({ style, multiline, ref, ...rest }: TextInputProps & { ref?: Ref<ComponentRef<typeof TextInput>> }) {
   return (
     <TextInput
+      ref={ref}
       placeholderTextColor={color.dim}
       selectionColor={color.verdigris}
       multiline={multiline}

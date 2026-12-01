@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { mergeBackup, type Backup } from './backup';
 import { appearanceType, linkView } from './realms';
+import { stampChanges, type SyncData } from './syncMerge';
 import { newId, today } from './id';
 import { appStorage } from './storage';
 import { defaultAbilities, typeInfo } from './templates';
@@ -53,6 +54,10 @@ interface State {
   mode: Mode;
   tableShow: TableShow | null;
   seeded: boolean;
+  /** Ids deleted on this device and when, so syncing doesn't bring them back. */
+  deleted: Record<string, number>;
+  /** Bring in realms from a sync. Unlike other updates, this keeps each record's own change time. */
+  applySync: (data: SyncData) => void;
   /** The portal animation between realms. Not saved. */
   portal: { name: string; role: 'dm' | 'player'; at: number } | null;
 
@@ -135,7 +140,10 @@ function resort(enc: Encounter, combatants: Combatant[]): Encounter {
 
 export const useStore = create<State>()(
   persist(
-    (set, get) => {
+    (rawSet, get) => {
+      // Every update stamps the records it changed and remembers what it deleted, for syncing.
+      const set: typeof rawSet = ((partial: Partial<State> | ((s: State) => Partial<State>)) =>
+        rawSet((s) => stampChanges(s, typeof partial === 'function' ? partial(s) : partial, Date.now()))) as typeof rawSet;
       const active = () => get().activeCampaignId;
       const encounter = () => get().encounters[active() ?? ''] ?? EMPTY_ENCOUNTER;
       const setEncounter = (enc: Encounter) => {
@@ -158,6 +166,22 @@ export const useStore = create<State>()(
         tableShow: null,
         seeded: false,
         portal: null,
+        deleted: {},
+
+        applySync: (data) =>
+          rawSet((s) => ({
+            campaigns: data.campaigns,
+            entities: data.entities,
+            sessions: data.sessions,
+            secrets: data.secrets,
+            ideas: data.ideas,
+            tables: data.tables,
+            deleted: data.deleted,
+            activeCampaignId:
+              s.activeCampaignId && data.campaigns.some((c) => c.id === s.activeCampaignId)
+                ? s.activeCampaignId
+                : data.campaigns[0]?.id ?? null,
+          })),
 
         setMode: (mode) => set({ mode }),
         markSeeded: () => set({ seeded: true }),
@@ -172,8 +196,21 @@ export const useStore = create<State>()(
             activeCampaignId: s.activeCampaignId ?? data.campaigns[0]?.id ?? null,
           })),
 
-        restoreBackup: (backup) =>
+        restoreBackup: (incoming) =>
           set((s) => {
+            // A restore is a deliberate choice, so what it brings in counts as the newest copy on every device.
+            const now = Date.now();
+            const fresh = <T extends object>(list: T[] | undefined) => (list ?? []).map((r) => ({ ...r, updatedAt: now }));
+            const backup: Backup = {
+              ...incoming,
+              campaigns: fresh(incoming.campaigns),
+              entities: fresh(incoming.entities),
+              sessions: fresh(incoming.sessions),
+              secrets: fresh(incoming.secrets),
+              ideas: fresh(incoming.ideas),
+              tables: fresh(incoming.tables),
+              ...(incoming.characters ? { characters: fresh(incoming.characters) } : {}),
+            };
             const merged = mergeBackup(s, backup);
             const encounters = { ...s.encounters };
             for (const id of merged.replaced) delete encounters[id];
@@ -559,7 +596,7 @@ export const useStore = create<State>()(
     },
     {
       name: 'adventurers-codex',
-      version: 2,
+      version: 3,
       storage: createJSONStorage(() => appStorage),
       partialize: ({ portal: _portal, ...rest }) => rest,
       migrate: (persisted, version) => {
@@ -571,6 +608,7 @@ export const useStore = create<State>()(
           state.ideas = state.ideas ?? [];
           state.tables = state.tables ?? [];
         }
+        if (version < 3) state.deleted = state.deleted ?? {};
         return state as unknown as State;
       },
     },

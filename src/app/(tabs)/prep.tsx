@@ -3,8 +3,8 @@ import { useLayoutEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { NeedsCampaign } from '@/components/NeedsCampaign';
 import { RichText } from '@/components/RichText';
-import { Button, Empty, IconButton, Row, SectionHeader, Screen, T } from '@/components/ui';
-import { color } from '@/components/theme';
+import { Button, Empty, Icon, IconButton, Row, SectionHeader, Screen, T } from '@/components/ui';
+import { color, radius } from '@/components/theme';
 import { useCampaign, useDmTools, useIdeas, useRealmRole, useSecrets, useSessions, useVisibleEntities } from '@/lib/hooks';
 import { field } from '@/lib/templates';
 import { useStore } from '@/lib/store';
@@ -151,6 +151,7 @@ function Journal() {
   const navigation = useNavigation();
   const sessions = useSessions().filter((s) => s.status === 'played');
   const found = useSecrets().filter((s) => s.revealed).length;
+  const setMode = useStore((s) => s.setMode);
 
   useLayoutEffect(() => {
     navigation.setOptions({ title: 'Journal', headerRight: () => null });
@@ -158,6 +159,11 @@ function Journal() {
 
   return (
     <Screen>
+      <View style={styles.preview}>
+        <Icon name="eye-outline" tint={color.verdigris} />
+        <T style={{ flex: 1 }}>You’re previewing what your players see, so nothing here can be changed.</T>
+        <Button label="Back to DM view" icon="pencil-outline" compact variant="primary" onPress={() => setMode('dm')} />
+      </View>
       <Row
         icon="lighthouse"
         iconTint={color.verdigris}
@@ -277,6 +283,7 @@ export default function PrepScreen() {
 }
 
 const styles = StyleSheet.create({
+  preview: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: 12, borderRadius: radius.m, backgroundColor: color.vellum, marginBottom: 12 },
   entry: {
     gap: 4,
     paddingVertical: 16,

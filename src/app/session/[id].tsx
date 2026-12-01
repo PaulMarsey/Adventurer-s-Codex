@@ -144,6 +144,7 @@ function LinkedEntities({
 }) {
   const router = useRouter();
   const all = useCampaignEntities();
+  const createEntity = useStore((s) => s.createEntity);
   const [open, setOpen] = useState(false);
   const linked = ids.map((id) => all.find((e) => e.id === id)).filter((e): e is Entity => !!e);
   const current = all.filter((e) => e.current && types.includes(e.type) && !ids.includes(e.id));
@@ -201,6 +202,7 @@ function LinkedEntities({
           onChange(next);
           setOpen(false);
         }}
+        onCreate={(title) => createEntity(types[0], { title })}
       />
     </View>
   );

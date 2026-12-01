@@ -1,10 +1,39 @@
 import { memo, useEffect, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet, View, type ViewStyle } from 'react-native';
 import Svg, { Circle, Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { useStore } from '@/lib/store';
 import { color } from './theme';
 
 export const nativeDriver = Platform.OS !== 'web';
+const isWeb = Platform.OS === 'web';
+
+/**
+ * An endless CSS animation, for the web only. There a JavaScript-driven Animated
+ * value re-renders its component on every frame, and that steady stream of
+ * updates can stop a long screen (a session with pages of notes) from ever
+ * finishing its first render. The browser runs CSS animations without React.
+ * Use it inside StyleSheet.create, which is where the web supports keyframes.
+ */
+export function cssLoop(
+  frames: Record<string, Record<string, string | number>>,
+  ms: number,
+  { alternate = false, linear = false }: { alternate?: boolean; linear?: boolean } = {},
+): ViewStyle {
+  return {
+    animationKeyframes: [frames],
+    animationDuration: `${ms}ms`,
+    animationIterationCount: 'infinite',
+    animationDirection: alternate ? 'alternate' : 'normal',
+    animationTimingFunction: linear ? 'linear' : 'ease-in-out',
+  } as ViewStyle;
+}
+
+const webTwinkle = isWeb
+  ? StyleSheet.create({
+      rise: cssLoop({ '0%': { opacity: 0 }, '100%': { opacity: 1 } }, 2800, { alternate: true }),
+      fall: cssLoop({ '0%': { opacity: 1 }, '100%': { opacity: 0.25 } }, 2800, { alternate: true }),
+    })
+  : null;
 
 /** Follows the device's reduce-motion setting. */
 export function useReducedMotion(): boolean {
@@ -87,7 +116,7 @@ const StarLayer = memo(function StarLayer({ stars, opacity }: { stars: Star[]; o
 export const Starfield = memo(function Starfield() {
   const reduced = useReducedMotion();
   const visiting = useStore((s) => s.campaigns.find((c) => c.id === s.activeCampaignId)?.role === 'player');
-  useTwinkle(!reduced);
+  useTwinkle(!reduced && !isWeb);
   const glow = visiting ? color.arcane : color.lamp;
   const dimmed = twinkle.interpolate({ inputRange: [0, 1], outputRange: [1, 0.25] });
 
@@ -109,12 +138,25 @@ export const Starfield = memo(function Starfield() {
         <Rect x="0" y="0" width="100%" height="100%" fill="url(#haze)" />
       </Svg>
       <StarLayer stars={STATIC} opacity={0.45} />
-      <Animated.View style={[StyleSheet.absoluteFill, { opacity: reduced ? 0.6 : twinkle }]}>
-        <StarLayer stars={PULSE_A} opacity={0.9} />
-      </Animated.View>
-      <Animated.View style={[StyleSheet.absoluteFill, { opacity: reduced ? 0.6 : dimmed }]}>
-        <StarLayer stars={PULSE_B} opacity={0.8} />
-      </Animated.View>
+      {webTwinkle ? (
+        <>
+          <View style={[StyleSheet.absoluteFill, reduced ? { opacity: 0.6 } : webTwinkle.rise]}>
+            <StarLayer stars={PULSE_A} opacity={0.9} />
+          </View>
+          <View style={[StyleSheet.absoluteFill, reduced ? { opacity: 0.6 } : webTwinkle.fall]}>
+            <StarLayer stars={PULSE_B} opacity={0.8} />
+          </View>
+        </>
+      ) : (
+        <>
+          <Animated.View style={[StyleSheet.absoluteFill, { opacity: reduced ? 0.6 : twinkle }]}>
+            <StarLayer stars={PULSE_A} opacity={0.9} />
+          </Animated.View>
+          <Animated.View style={[StyleSheet.absoluteFill, { opacity: reduced ? 0.6 : dimmed }]}>
+            <StarLayer stars={PULSE_B} opacity={0.8} />
+          </Animated.View>
+        </>
+      )}
     </View>
   );
 });

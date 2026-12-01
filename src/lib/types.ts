@@ -37,6 +37,8 @@ export interface Campaign {
   system: GameSystem;
   tagline: string;
   createdAt: number;
+  /** When it last changed, for syncing between devices. */
+  updatedAt?: number;
   zero?: SessionZero;
   tokens?: TokenRule | null;
   /** Missing means 'dm' (every realm made before realms existed). */
@@ -137,6 +139,8 @@ export interface Session {
   /** The casebook idea this session was prepped from. */
   ideaId?: string;
   createdAt: number;
+  /** When it last changed, for syncing between devices. */
+  updatedAt?: number;
 }
 
 /** A potential case or adventure idea in the casebook. */
@@ -150,6 +154,8 @@ export interface CaseIdea {
   status: 'open' | 'used';
   sessionId?: string;
   createdAt: number;
+  /** When it last changed, for syncing between devices. */
+  updatedAt?: number;
 }
 
 export interface TableEntry {
@@ -166,6 +172,8 @@ export interface RandomTable {
   die: number;
   entries: TableEntry[];
   createdAt: number;
+  /** When it last changed, for syncing between devices. */
+  updatedAt?: number;
 }
 
 /** Secrets and clues live in one pool and get pulled into sessions until revealed. */
@@ -176,6 +184,8 @@ export interface Secret {
   revealed: boolean;
   revealedInSessionId?: string;
   createdAt: number;
+  /** When it last changed, for syncing between devices. */
+  updatedAt?: number;
 }
 
 export interface Combatant {
@@ -208,3 +218,6 @@ export interface DiceRoll {
   ones?: number;
   at: number;
 }
+
+/** Deleted ids and when they were deleted, so a sync doesn't bring them back. */
+export type Tombstones = Record<string, number>;

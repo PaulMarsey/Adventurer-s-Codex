@@ -6,7 +6,7 @@ import { InlineText } from './RichText';
 import { Icon, IconButton, Input } from './ui';
 import { color } from './theme';
 
-/** A tick-off list used for scenes and rewards. */
+/** A tick-off list used for scenes and rewards. Tap an item's text to change it. */
 export function CheckList({
   items,
   onChange,
@@ -19,6 +19,15 @@ export function CheckList({
   editable?: boolean;
 }) {
   const [text, setText] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editText, setEditText] = useState('');
+  const saveEdit = () => {
+    if (!editingId) return;
+    const t = editText.trim();
+    // Clearing an item's text keeps the old text; use the cross to remove it.
+    if (t) onChange(items.map((i) => (i.id === editingId ? { ...i, text: t } : i)));
+    setEditingId(null);
+  };
   const add = () => {
     const t = text.trim();
     if (!t) return;
@@ -43,10 +52,40 @@ export function CheckList({
               tint={item.done ? color.verdigris : color.ash}
             />
           </Pressable>
-          <InlineText
-            text={item.text}
-            style={{ flex: 1, ...(item.done ? { color: color.dim, textDecorationLine: 'line-through' } : null) }}
-          />
+          {editingId === item.id ? (
+            <Input
+              value={editText}
+              onChangeText={setEditText}
+              onSubmitEditing={saveEdit}
+              onBlur={saveEdit}
+              autoFocus
+              returnKeyType="done"
+              submitBehavior="submit"
+              accessibilityLabel={`Change ${item.text}`}
+              style={{ flex: 1 }}
+            />
+          ) : editable ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityHint="Change this item"
+              onPress={() => {
+                setEditingId(item.id);
+                setEditText(item.text);
+              }}
+              style={{ flex: 1, minHeight: 44, justifyContent: 'center' }}
+            >
+              <InlineText
+                text={item.text}
+                interactive={false}
+                style={item.done ? { color: color.dim, textDecorationLine: 'line-through' } : undefined}
+              />
+            </Pressable>
+          ) : (
+            <InlineText
+              text={item.text}
+              style={{ flex: 1, ...(item.done ? { color: color.dim, textDecorationLine: 'line-through' } : null) }}
+            />
+          )}
           {editable ? (
             <IconButton
               icon="close"
